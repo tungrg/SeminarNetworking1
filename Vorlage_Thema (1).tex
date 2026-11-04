@@ -1,0 +1,56 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\definecolor{akzent}{HTML}{12706F}
+\definecolor{hinweis}{HTML}{7A8691}
+\titleformat{\section}{\large\bfseries\color{akzent}}{\thesection}{0.8em}{}
+\titlespacing*{\section}{0pt}{1.2em}{0.3em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.4em}
+\pagestyle{empty}
+\newcommand{\hinweis}[1]{{\small\itshape\color{hinweis}#1}\par}
+
+\begin{document}
+{\small\color{hinweis}Seminar ``Applied Agentic AI: Network Management as a Case Study'' \textperiodcentered{} Winter Semester 2026/27}
+
+
+{\LARGE\bfseries Topic Proposal}\par\smallskip
+{\small\color{hinweis}Please submit as a PDF by email to andreas.maeder@uni-wuerzburg.de by Monday, October 26, 2026}
+
+\par\noindent\rule{\linewidth}{0.4pt}
+
+{\small This submission establishes your topic. The research question and scope will be refined during the first feedback meetings. Sources, tools, and methods will develop over the course of the project and are part of the investigation.}
+
+\section{Name, Degree Program, Semester of Study}
+Thanh Tung Tran --- Master in Computer Science (M.Sc.), Semester 1
+
+\section{Topic}
+\hinweis{Number from the topic catalog (for Topic 7, include a focus area from 7a--7f) or your own proposal; working title}
+\textbf{Topic 4} --- Agentic Configuration and Change Management (\emph{Agentisches Konfigurations- und Change Management}).
+\textbf{Working Title:} \emph{Guarded Autonomy in Model-Driven Networks: Dividing Labor Between LLM Agents, Deterministic Validators, and Human Operators in NETCONF/YANG Workflows}
+
+\section{Research Question}
+\hinweis{What will you investigate? Which of the seminar's four guiding questions (capabilities, knowledge, verification, responsibility) will your project address?}
+\textbf{Primary Question:} Which steps in a NETCONF/\allowbreak YANG-based configuration workflow can an AI agent execute reliably, and which must remain deterministic or require human approval?
+Addressing all four guiding questions:
+(1)~\textbf{Capabilities:} translating operator intent into incremental NETCONF \texttt{edit-config} XML payloads while refusing out-of-model requests;
+(2)~\textbf{Knowledge:} grounding the agent with RFC~8340 YANG schema trees, YANG module definitions, \texttt{running} state, and structured \texttt{rpc-error} feedback;
+(3)~\textbf{Verification:} enforcing deterministic schema gates (types, ranges, patterns, \texttt{mandatory}, \texttt{leafref}, \texttt{must}) and post-commit operational state checks (\texttt{get}) to drive iterative self-repair; and
+(4)~\textbf{Responsibility:} classifying candidate diffs by risk so low-risk updates run autonomously while high-risk edits require human approval and confirmed-commit rollback timers.
+
+\section{Approach}
+\hinweis{How do you plan to address the research question? For example, by comparing and contextualizing literature, standards, or published systems, and, if appropriate, conducting your own investigation, such as a tool test, reproduction, or prototype. Two to three sentences are sufficient.}
+First, I will analyze the transactional safety primitives of NETCONF (RFC~6241), YANG~1.1 (RFC~7950), and NMDA (RFC~8342), contextualizing recent work on verified LLM configuration synthesis (Verified Prompt Programming, NetConfEval). Second, I will build and evaluate a five-stage hybrid prototype (\texttt{netagent}) pairing an LLM synthesis loop with a simulated NETCONF/\allowbreak YANG device supporting candidate locking, YANG validation, deterministic risk classification, human diff approval, and confirmed-commit rollback. Third, I will benchmark the pipeline across eight scenarios covering single-turn edits, self-repair of schema/\allowbreak\texttt{leafref}/\allowbreak\texttt{must} errors, post-commit rollback of inactive routes, lockout recovery, and out-of-model refusals.
+
+\section{Alternative Topic}
+\hinweis{In case your preferred topic conflicts with someone else's}
+\textbf{Topic 5} --- From the Network Interface to the Agent Tool (\emph{Vom Netzwerkinterface zum Agententool}): Benchmarking fine-grained vs.\ intent-level network tool abstractions by task accuracy and token cost.
+
+\end{document}

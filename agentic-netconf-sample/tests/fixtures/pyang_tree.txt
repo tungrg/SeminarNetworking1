@@ -1,0 +1,27 @@
+module: sample-net
+  +--rw interfaces
+  |  +--rw interface* [name]
+  |     +--rw name           string
+  |     +--rw description?   string
+  |     +--rw enabled?       boolean
+  |     +--rw mtu?           uint16
+  |     +--rw access-vlan?   -> /vlans/vlan/id
+  |     +--rw ipv4
+  |        +--rw address?         ipv4-address
+  |        +--rw prefix-length?   uint8
+  +--rw vlans
+  |  +--rw vlan* [id]
+  |     +--rw id      vlan-id
+  |     +--rw name    string
+  +--rw routing
+  |  +--rw static-route* [prefix]
+  |     +--rw prefix      ipv4-prefix
+  |     +--rw next-hop    ipv4-address
+  +--ro state
+     +--ro interface* [name]
+     |  +--ro name           string
+     |  +--ro oper-status?   enumeration
+     +--ro static-route* [prefix]
+     |  +--ro prefix    ipv4-prefix
+     |  +--ro active?   boolean
+     +--ro management-reachable?   boolean

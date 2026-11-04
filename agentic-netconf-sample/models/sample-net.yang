@@ -1,0 +1,212 @@
+module sample-net {
+  yang-version 1.1;
+  namespace "urn:example:sample-net";
+  prefix sn;
+
+  organization
+    "Seminar sample (Applied Agentic AI, Winter Semester 2026/27)";
+  contact
+    "Thanh Tung Tran";
+  description
+    "Simplified device data model used by the agentic change-management
+     prototype. This is NOT a standard model. Its structure is loosely
+     inspired by ietf-interfaces (RFC 8343) and ietf-ip (RFC 8344).";
+
+  revision 2026-11-04 {
+    description
+      "Initial revision.";
+    reference
+      "Seminar topic proposal: Agentic Configuration and Change
+       Management (Topic 4).";
+  }
+
+  typedef vlan-id {
+    type uint16 {
+      range "1..4094";
+    }
+    description
+      "IEEE 802.1Q VLAN identifier.";
+  }
+
+  typedef ipv4-address {
+    type string {
+      pattern
+        '(([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])\.){3}'
+      + '([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])';
+    }
+    description
+      "Dotted-quad IPv4 address (no zone index).";
+  }
+
+  typedef ipv4-prefix {
+    type string {
+      pattern
+        '(([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])\.){3}'
+      + '([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])'
+      + '/(([0-9])|([1-2][0-9])|(3[0-2]))';
+    }
+    description
+      "IPv4 prefix in address/prefix-length notation.";
+  }
+
+  container interfaces {
+    description
+      "Interface configuration.";
+    list interface {
+      key "name";
+      description
+        "One physical interface.";
+      leaf name {
+        type string {
+          pattern '(eth|mgmt)[0-9]+';
+        }
+        description
+          "Interface name, e.g. eth1 or mgmt0.";
+      }
+      leaf description {
+        type string {
+          length "0..64";
+        }
+        description
+          "Free-text description.";
+      }
+      leaf enabled {
+        type boolean;
+        default "true";
+        description
+          "Administrative status.";
+      }
+      leaf mtu {
+        type uint16 {
+          range "68..9216";
+        }
+        units "octets";
+        default "1500";
+        description
+          "Maximum transmission unit.";
+      }
+      leaf access-vlan {
+        type leafref {
+          path "/sn:vlans/sn:vlan/sn:id";
+        }
+        description
+          "Access VLAN of the port; the VLAN must exist.";
+      }
+      container ipv4 {
+        must "(address and prefix-length) or "
+           + "(not(address) and not(prefix-length))" {
+          error-message
+            "address and prefix-length must be configured together";
+        }
+        description
+          "IPv4 addressing of the interface.";
+        leaf address {
+          type ipv4-address;
+          description
+            "Interface IPv4 address.";
+        }
+        leaf prefix-length {
+          type uint8 {
+            range "0..32";
+          }
+          description
+            "Length of the subnet prefix.";
+        }
+      }
+    }
+  }
+
+  container vlans {
+    description
+      "VLAN database.";
+    list vlan {
+      key "id";
+      description
+        "One VLAN.";
+      leaf id {
+        type vlan-id;
+        description
+          "VLAN identifier.";
+      }
+      leaf name {
+        type string {
+          length "1..32";
+        }
+        mandatory true;
+        description
+          "VLAN name.";
+      }
+    }
+  }
+
+  container routing {
+    description
+      "Static routing.";
+    list static-route {
+      key "prefix";
+      description
+        "One static route.";
+      leaf prefix {
+        type ipv4-prefix;
+        description
+          "Destination prefix.";
+      }
+      leaf next-hop {
+        type ipv4-address;
+        mandatory true;
+        description
+          "Next-hop IPv4 address.";
+      }
+    }
+  }
+
+  container state {
+    config false;
+    description
+      "Operational state computed by the (simulated) device.";
+    list interface {
+      key "name";
+      description
+        "Operational status of one interface.";
+      leaf name {
+        type string;
+        description
+          "Interface name.";
+      }
+      leaf oper-status {
+        type enumeration {
+          enum up {
+            description
+              "The interface can pass packets.";
+          }
+          enum down {
+            description
+              "The interface cannot pass packets.";
+          }
+        }
+        description
+          "Operational status.";
+      }
+    }
+    list static-route {
+      key "prefix";
+      description
+        "Operational status of one static route.";
+      leaf prefix {
+        type ipv4-prefix;
+        description
+          "Destination prefix.";
+      }
+      leaf active {
+        type boolean;
+        description
+          "True if the next hop is reachable via a connected subnet.";
+      }
+    }
+    leaf management-reachable {
+      type boolean;
+      description
+        "True if the management station can reach the device.";
+    }
+  }
+}
