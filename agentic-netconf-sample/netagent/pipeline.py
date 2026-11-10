@@ -92,6 +92,7 @@ class ReviewRequest:
     edit_config_xml: str
     changes: List[Change]
     risk: RiskAssessment
+    candidate: Optional[Tree] = None
 
 
 ApprovalCallback = Callable[[ReviewRequest], bool]
@@ -104,6 +105,7 @@ class PipelineResult:
     attempts: List[AttemptRecord]
     steps: List[StepRecord]
     changes: List[Change] = field(default_factory=list)
+    candidate: Optional[Tree] = None  # agent's validated <candidate> (for oracle scoring)
     risk: Optional[RiskAssessment] = None
     human_approved: Optional[bool] = None
     post_commit: Optional[PostCommitCheckResult] = None
@@ -356,6 +358,7 @@ def run_pipeline(
                 rationale=valid_proposal.rationale,
                 edit_config_xml=valid_config_xml,
                 changes=changes,
+                candidate=candidate_tree,
                 risk=risk,
             )
             if approval_callback is not None:
@@ -387,6 +390,7 @@ def run_pipeline(
                     attempts=attempts,
                     steps=steps,
                     changes=changes,
+                    candidate=candidate_tree,
                     risk=risk,
                     human_approved=False,
                     running_before=running_before,
@@ -458,6 +462,7 @@ def run_pipeline(
                 attempts=attempts,
                 steps=steps,
                 changes=changes,
+                candidate=candidate_tree,
                 risk=risk,
                 human_approved=human_approved,
                 post_commit=post_check,
@@ -495,6 +500,7 @@ def run_pipeline(
                 attempts=attempts,
                 steps=steps,
                 changes=changes,
+                candidate=candidate_tree,
                 risk=risk,
                 human_approved=human_approved,
                 post_commit=post_check,
@@ -527,6 +533,7 @@ def run_pipeline(
             attempts=attempts,
             steps=steps,
             changes=changes,
+            candidate=candidate_tree,
             risk=risk,
             human_approved=human_approved,
             post_commit=post_check,

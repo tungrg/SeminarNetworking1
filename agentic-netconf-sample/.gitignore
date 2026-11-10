@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+# Secrets: never commit API keys
+.env
+*.key
+# Benchmark output (commit selected result files deliberately with `git add -f`)
+results/

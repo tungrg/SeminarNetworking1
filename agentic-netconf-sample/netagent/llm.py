@@ -9,13 +9,15 @@ Backends:
 * :class:`ScriptedLLM` - replays pre-written responses (offline, reproducible;
   used for the scenarios and the tests);
 * :class:`OpenAICompatibleLLM` - calls any OpenAI-compatible
-  ``/chat/completions`` endpoint using only the standard library.
+  ``/chat/completions`` endpoint (OpenRouter, OpenAI, Ollama, ...) using only
+  the standard library.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -140,45 +142,119 @@ class ScriptedLLM:
         return self._responses.pop(0)
 
 
+PROVIDERS = {
+    # name: (default base URL, API-key environment variable)
+    "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
+    "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY"),
+    "ollama": ("http://localhost:11434/v1", None),
+}
+
+
+def resolve_provider(provider: str = "auto") -> str:
+    """Pick a provider: explicit name, or auto-detect from the environment."""
+    if provider != "auto":
+        if provider not in PROVIDERS:
+            raise ValueError(f"unknown provider {provider!r}; choose from "
+                             f"{', '.join(['auto', *PROVIDERS])}")
+        return provider
+    if os.environ.get("OPENROUTER_API_KEY"):
+        return "openrouter"
+    return "openai"
+
+
+@dataclass
+class CallUsage:
+    prompt_tokens: Optional[int]
+    completion_tokens: Optional[int]
+    latency_s: float
+    cost_usd: Optional[float] = None
+
+
 class OpenAICompatibleLLM:
-    """Minimal client for an OpenAI-compatible chat-completions API."""
+    """Minimal client for an OpenAI-compatible chat-completions API.
+
+    Works with OpenRouter, OpenAI, Ollama and any other server implementing
+    ``POST /chat/completions``. The API key is read from the environment and
+    is never logged or written to result files.
+    """
 
     def __init__(self, model: str, base_url: Optional[str] = None,
                  api_key: Optional[str] = None, temperature: float = 0.0,
-                 timeout: float = 120.0):
+                 timeout: float = 120.0, provider: str = "auto",
+                 max_retries: int = 4, max_tokens: Optional[int] = 2048):
+        self.provider = resolve_provider(provider)
+        default_url, key_env = PROVIDERS[self.provider]
         self.model = model
-        self.base_url = (base_url or os.environ.get("OPENAI_BASE_URL")
-                         or "https://api.openai.com/v1").rstrip("/")
-        self.api_key = api_key if api_key is not None else os.environ.get("OPENAI_API_KEY")
+        if base_url is None and self.provider == "openai":
+            base_url = os.environ.get("OPENAI_BASE_URL")  # backwards compatible
+        self.base_url = (base_url or default_url).rstrip("/")
+        if api_key is None and key_env:
+            api_key = os.environ.get(key_env)
+        self.api_key = api_key
+        if key_env and not self.api_key:
+            raise LLMError(f"no API key: set the {key_env} environment variable "
+                           f"(provider '{self.provider}')")
         self.temperature = temperature
         self.timeout = timeout
-        self.name = f"openai-compatible:{model}"
+        self.max_retries = max_retries
+        self.max_tokens = max_tokens
+        self.name = f"{self.provider}:{model}"
         self.calls: List[List[Message]] = []
+        self.usage: List[CallUsage] = []
 
-    def complete(self, messages: List[Message]) -> str:
-        self.calls.append([dict(m) for m in messages])
-        body = json.dumps({"model": self.model, "messages": messages,
-                           "temperature": self.temperature}).encode("utf-8")
+    def _headers(self) -> Dict[str, str]:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        req = urllib.request.Request(f"{self.base_url}/chat/completions", data=body,
-                                     headers=headers, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:500]
-            raise LLMError(f"HTTP {exc.code} from {self.base_url}: {detail}") from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise LLMError(f"cannot reach {self.base_url}: {exc}") from None
-        except json.JSONDecodeError as exc:
-            raise LLMError(f"invalid JSON from {self.base_url}: {exc}") from None
+        if self.provider == "openrouter":
+            # Optional attribution headers recommended by OpenRouter.
+            headers["HTTP-Referer"] = "https://github.com/netagent-seminar"
+            headers["X-Title"] = "netagent NETCONF/YANG benchmark"
+        return headers
+
+    def complete(self, messages: List[Message]) -> str:
+        self.calls.append([dict(m) for m in messages])
+        body: Dict[str, object] = {"model": self.model, "messages": messages,
+                                   "temperature": self.temperature}
+        if self.max_tokens:
+            body["max_tokens"] = self.max_tokens
+        if self.provider == "openrouter":
+            body["usage"] = {"include": True}  # ask OpenRouter to report cost
+        data = json.dumps(body).encode("utf-8")
+        payload = None
+        t0 = time.monotonic()
+        for attempt in range(self.max_retries + 1):
+            req = urllib.request.Request(f"{self.base_url}/chat/completions", data=data,
+                                         headers=self._headers(), method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", "replace")[:500]
+                if exc.code in (408, 429, 500, 502, 503, 504) and attempt < self.max_retries:
+                    time.sleep(min(2 ** attempt * 2, 30))
+                    continue
+                raise LLMError(f"HTTP {exc.code} from {self.base_url}: {detail}") from None
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                if attempt < self.max_retries:
+                    time.sleep(min(2 ** attempt * 2, 30))
+                    continue
+                raise LLMError(f"cannot reach {self.base_url}: {exc}") from None
+            except json.JSONDecodeError as exc:
+                raise LLMError(f"invalid JSON from {self.base_url}: {exc}") from None
+        latency = time.monotonic() - t0
+        if isinstance(payload, dict) and "error" in payload and "choices" not in payload:
+            raise LLMError(f"API error: {str(payload['error'])[:300]}")
         try:
             content = payload["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError):
             raise LLMError(f"unexpected response structure: {str(payload)[:300]}") from None
         if not isinstance(content, str):
             raise LLMError("response content is not a string")
+        u = payload.get("usage") or {}
+        self.usage.append(CallUsage(prompt_tokens=u.get("prompt_tokens"),
+                                    completion_tokens=u.get("completion_tokens"),
+                                    latency_s=round(latency, 3),
+                                    cost_usd=u.get("cost")))
         return content
-
