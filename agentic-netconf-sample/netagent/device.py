@@ -75,6 +75,16 @@ class _Pending:
     rollback: Tree
 
 
+class _RpcFailure(Exception):
+    def __init__(self, errors: List[DataError]):
+        super().__init__("; ".join(str(e) for e in errors))
+        self.errors = errors
+
+
+def _fail(tag: str, message: str, error_type: str = "protocol", **kw) -> _RpcFailure:
+    return _RpcFailure([DataError(tag, message, error_type=error_type, **kw)])
+
+
 # ---------------------------------------------------------------------------
 # edit-config semantics
 # ---------------------------------------------------------------------------
@@ -104,31 +114,52 @@ def apply_edit(schema: Schema, tree: Tree, config_el: ET.Element,
 
     Implements the ``operation`` attribute (merge, replace, create, delete,
     remove) and ``default-operation`` (merge, replace, none) of RFC 6241,
-    Section 7.2. Raises :class:`DataError` on the first error; *tree* itself
-    is never modified.
+    Section 7.2. Collects all ``DataError``s across sibling subtrees before
+    failing; *tree* itself is never modified.
     """
+    errors: List[DataError] = []
     if default_operation == "replace":
+        new: Tree = {}
         for el in config_el:
-            _no_nested_ops(el, "replace", schema, "/")
-            if _check_op_attr(el, "/") not in (None, "replace"):
-                raise DataError("operation-not-supported",
-                                "operations other than replace are not supported together with "
-                                "default-operation 'replace'", error_type="protocol")
-        new = parse_data(schema, list(config_el), include_state=False)
+            try:
+                _no_nested_ops(el, "replace", schema, "/")
+                if _check_op_attr(el, "/") not in (None, "replace"):
+                    raise DataError("operation-not-supported",
+                                    "operations other than replace are not supported together with "
+                                    "default-operation 'replace'", error_type="protocol")
+                node = child_schema(schema, None, el, "/")
+                if not node.config:
+                    raise DataError("invalid-value", f"<{node.name}> is config false",
+                                    path=format_path(schema, [(node.name, None)], True),
+                                    bad_element=node.name)
+                _parse_into(schema, node, el, new, [], errors)
+            except DataError as exc:
+                errors.append(exc)
+        if errors:
+            if len(errors) == 1:
+                raise errors[0]
+            raise _RpcFailure(errors)
         return prune(new)
 
     new = copy.deepcopy(tree)
     for el in config_el:
-        node = child_schema(schema, None, el, "/")
-        if not node.config:
-            raise DataError("invalid-value", f"<{node.name}> is config false and cannot be edited",
-                            path=f"/{schema.prefix}:{node.name}", bad_element=node.name)
-        _edit(schema, node, el, new, [], default_operation)
+        try:
+            node = child_schema(schema, None, el, "/")
+            if not node.config:
+                raise DataError("invalid-value", f"<{node.name}> is config false and cannot be edited",
+                                path=f"/{schema.prefix}:{node.name}", bad_element=node.name)
+            _edit(schema, node, el, new, [], default_operation, errors)
+        except DataError as exc:
+            errors.append(exc)
+    if errors:
+        if len(errors) == 1:
+            raise errors[0]
+        raise _RpcFailure(errors)
     return prune(new)
 
 
 def _edit(schema: Schema, node: SchemaNode, el: ET.Element, parent: dict,
-          steps: list, inherited: str) -> None:
+          steps: list, inherited: str, errors: List[DataError]) -> None:
     if node.kind == "list":
         key = find_key(schema, node, el, steps)
         here = steps + [(node.name, key)]
@@ -177,12 +208,15 @@ def _edit(schema: Schema, node: SchemaNode, el: ET.Element, parent: dict,
                                 path=path)
             _no_nested_ops(el, op, schema, path)
             fresh: dict = {}
-            _parse_into(schema, node, el, fresh, steps)
+            _parse_into(schema, node, el, fresh, steps, errors)
             parent[node.name] = fresh[node.name]
             return
         data = parent.setdefault(node.name, {})
         for c in el:
-            _edit(schema, child_schema(schema, node, c, path), c, data, here, op)
+            try:
+                _edit(schema, child_schema(schema, node, c, path), c, data, here, op, errors)
+            except DataError as exc:
+                errors.append(exc)
         return
 
     # list entry
@@ -202,7 +236,7 @@ def _edit(schema: Schema, node: SchemaNode, el: ET.Element, parent: dict,
                             path=path)
         _no_nested_ops(el, op, schema, path)
         fresh = {}
-        _parse_into(schema, node, el, fresh, steps)
+        _parse_into(schema, node, el, fresh, steps, errors)
         parent.setdefault(node.name, {})[key] = fresh[node.name][key]
         return
     if op == "none" and not exists:
@@ -210,21 +244,15 @@ def _edit(schema: Schema, node: SchemaNode, el: ET.Element, parent: dict,
                         f"{node.name} entry does not exist (default-operation is 'none')", path=path)
     entry = parent.setdefault(node.name, {}).setdefault(key, {node.key: key})
     for c in el:
-        _edit(schema, child_schema(schema, node, c, path), c, entry, here, op)
+        try:
+            _edit(schema, child_schema(schema, node, c, path), c, entry, here, op, errors)
+        except DataError as exc:
+            errors.append(exc)
 
 
 # ---------------------------------------------------------------------------
 # The device
 # ---------------------------------------------------------------------------
-
-class _RpcFailure(Exception):
-    def __init__(self, errors: List[DataError]):
-        super().__init__("; ".join(str(e) for e in errors))
-        self.errors = errors
-
-
-def _fail(tag: str, message: str, error_type: str = "protocol", **kw) -> _RpcFailure:
-    return _RpcFailure([DataError(tag, message, error_type=error_type, **kw)])
 
 
 class NetconfDevice:

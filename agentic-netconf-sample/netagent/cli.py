@@ -60,6 +60,8 @@ def print_scenario_report(sc: Scenario, res: PipelineResult, show_transcript: bo
 
 def _oracle_str(sc: Scenario, res: PipelineResult) -> str:
     """Score the (scripted) agent behaviour against the scenario oracle."""
+    if sc.oracle is None:
+        return ""
     from .bench import behaviour_of
     from .yang.schema import load_schema as _ls
 
@@ -73,6 +75,8 @@ def _oracle_str(sc: Scenario, res: PipelineResult) -> str:
 
 
 def _oracle_short(sc: Scenario, res: PipelineResult) -> str:
+    if sc.oracle is None:
+        return "-"
     from .bench import behaviour_of
 
     if res.candidate is not None and res.running_before is not None:
@@ -278,12 +282,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             cb = lambda _req: False
         else:
             cb = _interactive_approval
-        res = run_pipeline(
-            device=device,
-            llm=llm,
-            intent=args.intent,
-            approval_callback=cb,
-        )
+        try:
+            res = run_pipeline(
+                device=device,
+                llm=llm,
+                intent=args.intent,
+                approval_callback=cb,
+            )
+        except LLMError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         dummy_sc = Scenario(
             id="CUSTOM",
             title="Custom Operator Request",

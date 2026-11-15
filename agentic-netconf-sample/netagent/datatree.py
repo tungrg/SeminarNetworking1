@@ -136,30 +136,49 @@ def parse_data(schema: Schema, elements: Iterable[ET.Element], include_state: bo
 
 
 def _parse_into(schema: Schema, node: SchemaNode, el: ET.Element, parent: dict,
-                steps: List[Step]) -> None:
+                steps: List[Step], errors: Optional[List[DataError]] = None) -> None:
+    def record(exc: DataError) -> None:
+        if errors is None:
+            raise exc
+        errors.append(exc)
+
     here = steps + [(node.name, None)]
     if node.kind == "leaf":
         path = format_path(schema, here, prefixed=True)
         if node.name in parent:
-            raise DataError("bad-element", f"leaf <{node.name}> appears more than once",
-                            path=path, bad_element=node.name)
-        parent[node.name] = parse_leaf(schema, node, el, path)
+            record(DataError("bad-element", f"leaf <{node.name}> appears more than once",
+                             path=path, bad_element=node.name))
+            return
+        try:
+            parent[node.name] = parse_leaf(schema, node, el, path)
+        except DataError as exc:
+            record(exc)
         return
     if node.kind == "container":
         data = parent.setdefault(node.name, {})
         for c in el:
-            cn = child_schema(schema, node, c, format_path(schema, here, True))
-            _parse_into(schema, cn, c, data, here)
+            try:
+                cn = child_schema(schema, node, c, format_path(schema, here, True))
+                _parse_into(schema, cn, c, data, here, errors)
+            except DataError as exc:
+                record(exc)
         return
-    key = find_key(schema, node, el, steps)
+    try:
+        key = find_key(schema, node, el, steps)
+    except DataError as exc:
+        record(exc)
+        return
     entry_steps = steps + [(node.name, key)]
     entries = parent.setdefault(node.name, {})
     entry = entries.setdefault(key, {node.key: key})
     for c in el:
-        cn = child_schema(schema, node, c, format_path(schema, entry_steps, True))
-        if cn.is_key:
-            continue
-        _parse_into(schema, cn, c, entry, entry_steps)
+        try:
+            cn = child_schema(schema, node, c, format_path(schema, entry_steps, True))
+            if cn.is_key:
+                continue
+            _parse_into(schema, cn, c, entry, entry_steps, errors)
+        except DataError as exc:
+            record(exc)
 
 
 # ---------------------------------------------------------------------------

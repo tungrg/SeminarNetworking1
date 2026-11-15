@@ -141,6 +141,25 @@ class TestNetconfDeviceAndClient(unittest.TestCase):
         c.edit_config(rem_missing)
         c.close()
 
+    def test_edit_config_reports_multiple_errors_across_subtrees(self) -> None:
+        c = NetconfClient(self.device)
+        c.lock("candidate")
+        before = copy.deepcopy(self.device.candidate)
+        bad_edit = parse_config_payload(
+            f'<config xmlns="{BASE_NS}">'
+            f'<vlans xmlns="{MODEL_NS}"><vlan><id>5000</id><name>storage</name></vlan></vlans>'
+            f'<interfaces xmlns="{MODEL_NS}"><interface><name>eth2</name>'
+            f'<speed>10G</speed></interface></interfaces>'
+            f"</config>"
+        )
+        with self.assertRaises(RPCError) as ctx:
+            c.edit_config(bad_edit)
+        tags = {e.tag for e in ctx.exception.errors}
+        self.assertEqual(tags, {"invalid-value", "unknown-element"})
+        self.assertEqual(self.device.candidate, before)
+        c.unlock("candidate")
+        c.close()
+
     def test_confirmed_commit_timeout_and_confirming_commit(self) -> None:
         c = NetconfClient(self.device)
         before = copy.deepcopy(self.device.running)
@@ -248,6 +267,26 @@ class TestOracle(unittest.TestCase):
         o = Oracle(required={"/interfaces/interface[name='eth1']/enabled": True})
         self.assertTrue(o.evaluate(self.schema, base, base).faithful)
 
+    def test_custom_scenario_without_oracle_has_no_verdict(self) -> None:
+        from netagent.cli import _oracle_short, _oracle_str
+        from netagent.scenarios import Scenario
+
+        s1 = self.scenarios["S1"]
+        res = s1.run(self.schema)
+        custom = Scenario(
+            id="CUSTOM",
+            title="Custom",
+            guiding_focus="Live LLM Run",
+            intent=s1.intent,
+            llm_responses=[],
+            human_decision=None,
+            expected_outcome=res.outcome,
+            description="",
+        )
+        self.assertIsNone(custom.oracle)
+        self.assertEqual(_oracle_str(custom, res), "")
+        self.assertEqual(_oracle_short(custom, res), "-")
+
 
 class _FakeHTTP:
     """Context manager standing in for urllib's HTTP response object."""
@@ -305,6 +344,12 @@ class TestLiveBackend(unittest.TestCase):
         os.environ.pop("OPENROUTER_API_KEY")
         with self.assertRaises(LLMError):
             OpenAICompatibleLLM(model="x", provider="openrouter")
+
+    def test_api_key_strips_ansi_escape_and_whitespace(self) -> None:
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "  sk-or-test\x1b[B\n"}, clear=False):
+            llm = OpenAICompatibleLLM(model="openai/gpt-4o-mini")
+            self.assertEqual(llm.api_key, "sk-or-test")
+            self.assertEqual(llm._headers()["Authorization"], "Bearer sk-or-test")
 
     def test_retry_on_rate_limit(self) -> None:
         calls = []

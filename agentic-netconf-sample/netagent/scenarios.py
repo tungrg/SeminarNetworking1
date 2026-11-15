@@ -128,7 +128,7 @@ class Scenario:
     human_decision: Optional[bool]  # True=approve, False=reject, None=not prompted
     expected_outcome: Outcome  # outcome of the *scripted* trace
     description: str
-    oracle: Oracle = field(default_factory=Oracle)  # reference answer for live scoring
+    oracle: Optional[Oracle] = None  # reference answer for live scoring
     category: str = "baseline"  # behaviour category probed by the scenario
     running: Optional[Tree] = None  # initial <running>; None -> default config
 

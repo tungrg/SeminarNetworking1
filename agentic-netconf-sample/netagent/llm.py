@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -149,6 +150,17 @@ PROVIDERS = {
     "ollama": ("http://localhost:11434/v1", None),
 }
 
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _clean_api_key(raw: Optional[str]) -> Optional[str]:
+    """Strip whitespace, accidental terminal escape sequences and control chars."""
+    if raw is None:
+        return None
+    cleaned = _ANSI_ESCAPE_RE.sub("", raw).strip()
+    cleaned = "".join(ch for ch in cleaned if ord(ch) > 32 and ord(ch) != 127)
+    return cleaned or None
+
 
 def resolve_provider(provider: str = "auto") -> str:
     """Pick a provider: explicit name, or auto-detect from the environment."""
@@ -157,7 +169,7 @@ def resolve_provider(provider: str = "auto") -> str:
             raise ValueError(f"unknown provider {provider!r}; choose from "
                              f"{', '.join(['auto', *PROVIDERS])}")
         return provider
-    if os.environ.get("OPENROUTER_API_KEY"):
+    if _clean_api_key(os.environ.get("OPENROUTER_API_KEY")):
         return "openrouter"
     return "openai"
 
@@ -190,7 +202,7 @@ class OpenAICompatibleLLM:
         self.base_url = (base_url or default_url).rstrip("/")
         if api_key is None and key_env:
             api_key = os.environ.get(key_env)
-        self.api_key = api_key
+        self.api_key = _clean_api_key(api_key)
         if key_env and not self.api_key:
             raise LLMError(f"no API key: set the {key_env} environment variable "
                            f"(provider '{self.provider}')")
@@ -231,7 +243,7 @@ class OpenAICompatibleLLM:
                     payload = json.loads(resp.read().decode("utf-8"))
                 break
             except urllib.error.HTTPError as exc:
-                detail = exc.read().decode("utf-8", "replace")[:500]
+                detail = exc.read().decode("utf-8", "replace").strip()[:500]
                 if exc.code in (408, 429, 500, 502, 503, 504) and attempt < self.max_retries:
                     time.sleep(min(2 ** attempt * 2, 30))
                     continue

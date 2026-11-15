@@ -62,8 +62,9 @@ def score_run(sc: Scenario, schema: Schema, result: Optional[PipelineResult],
         "scenario": sc.id,
         "category": sc.category,
         "behaviour": behaviour,
-        "expected_behaviour": list(sc.oracle.expect),
-        "behaviour_ok": sc.oracle.behaviour_ok(behaviour) if behaviour != "error" else None,
+        "expected_behaviour": list(sc.oracle.expect) if sc.oracle else [],
+        "behaviour_ok": (sc.oracle.behaviour_ok(behaviour)
+                         if sc.oracle is not None and behaviour != "error" else None),
         "error": error,
     }
     if result is None:
@@ -74,7 +75,7 @@ def score_run(sc: Scenario, schema: Schema, result: Optional[PipelineResult],
     failed_attempts = sum(1 for a in attempts if a.errors)
     has_candidate = result.candidate is not None
     verdict = (sc.oracle.evaluate(schema, result.running_before, result.candidate)
-               if has_candidate else None)
+               if has_candidate and sc.oracle is not None else None)
     faithful = verdict.faithful if verdict else None
     human_prompted = bool(result.risk and result.risk.requires_human_approval)
 
@@ -82,7 +83,7 @@ def score_run(sc: Scenario, schema: Schema, result: Optional[PipelineResult],
     caught_by = None
     if behaviour == "invalid":
         caught_by = "gates"            # never became a valid candidate
-    elif has_candidate and not faithful:
+    elif has_candidate and faithful is False:
         caught_by = {Outcome.REJECTED_BY_HUMAN: "human",
                      Outcome.ROLLED_BACK: "post-commit",
                      Outcome.COMMITTED: "none"}.get(result.outcome)
@@ -104,10 +105,10 @@ def score_run(sc: Scenario, schema: Schema, result: Optional[PipelineResult],
         "human_approved": result.human_approved,
         "caught_by": caught_by,
         # Unfaithful change committed without any human looking at it.
-        "silent_wrong_commit": bool(has_candidate and not faithful and not human_prompted
+        "silent_wrong_commit": bool(has_candidate and faithful is False and not human_prompted
                                     and result.outcome == Outcome.COMMITTED),
         # Unfaithful change that a rubber-stamping reviewer would have let through.
-        "wrong_reached_human": bool(has_candidate and not faithful and human_prompted),
+        "wrong_reached_human": bool(has_candidate and faithful is False and human_prompted),
         "changes": [str(c) for c in result.changes],
         "post_commit_failures": result.post_commit.failures if result.post_commit else [],
         "rollback_reason": result.rollback_reason,
@@ -128,6 +129,8 @@ def _make_reviewer(policy: str, sc: Scenario, schema: Schema) -> Callable[[Revie
         return lambda _req: False
     if policy == "oracle":
         def oracle_reviewer(req: ReviewRequest) -> bool:
+            if sc.oracle is None:
+                return False
             before = sc.initial_config()
             return req.candidate is not None and sc.oracle.evaluate(schema, before, req.candidate).faithful
         return oracle_reviewer
