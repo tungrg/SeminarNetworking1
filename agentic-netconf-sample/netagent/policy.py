@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import List
+from typing import List, Optional
 
 from .datatree import Change, Tree, effective
 from .yang.schema import Schema
@@ -54,7 +54,7 @@ def assess_risk(
     candidate: Tree,
     changes: List[Change],
     mgmt_interface: str = "mgmt0",
-    approval_threshold: RiskLevel = RiskLevel.MEDIUM,
+    approval_threshold: Optional[RiskLevel] = RiskLevel.MEDIUM,
 ) -> RiskAssessment:
     """Deterministically classify the risk of *changes* from *running* to *candidate*."""
     level = RiskLevel.LOW
@@ -119,7 +119,7 @@ def assess_risk(
     return RiskAssessment(
         level=level,
         reasons=reasons,
-        requires_human_approval=(level >= approval_threshold),
+        requires_human_approval=(approval_threshold is not None and level >= approval_threshold),
     )
 
 

@@ -38,21 +38,22 @@ Every stage of the configuration workflow is explicitly assigned to one of three
 ```text
 agentic-netconf-sample/
 ├── models/
-│   └── sample-net.yang          # YANG 1.1 device model (validated with pyang --strict --lint)
+│   └── sample-net.yang          # YANG 1.1 model for this restricted prototype
 ├── netagent/
 │   ├── yang/
-│   │   ├── parser.py            # Generic RFC 7950 statement tokenizer & parser
-│   │   ├── schema.py            # Schema compiler & RFC 8340 tree renderer
+│   │   ├── parser.py            # RFC 7950 lexical/statement parser
+│   │   ├── schema.py            # Model-specific subset compiler & RFC 8340 renderer
 │   │   └── must.py              # Reviewed evaluators for YANG must expressions
 │   ├── datatree.py              # Schema-driven XML <-> tree conversion, validation & diffing
 │   ├── device.py                # Simulated RFC 6241 NETCONF server (running/candidate, locks, timers)
 │   ├── client.py                # NETCONF XML client recording full <rpc>/<rpc-reply> transcripts
-│   ├── llm.py                   # Prompt builder, JSON parser, ScriptedLLM & OpenAICompatibleLLM
+│   ├── llm.py                   # Prompt builder (4 modes), JSON parser, ScriptedLLM & OpenAICompatibleLLM
 │   ├── policy.py                # Deterministic pre-commit risk classifier & post-commit verifier
 │   ├── pipeline.py              # End-to-end 5-stage hybrid change-management pipeline
-│   ├── scenarios.py             # 17 scenarios (S1..S17): scripted trace + oracle each
+│   ├── scenarios.py             # 20 scenarios (S1..S20): scripted trace + oracle each
+│   ├── comparison.py            # Pre-benchmark external dataset audit & scenario provenance manifest
 │   ├── oracle.py                # Ground-truth intent oracle (required values, side effects)
-│   ├── bench.py                 # Live LLM benchmark runner, scoring & report
+│   ├── bench.py                 # Live LLM benchmark runner, ablations (--condition), scoring & report
 │   └── cli.py                   # CLI entrypoint
 └── tests/
     ├── fixtures/pyang_tree.txt  # Reference output from `pyang -f tree models/sample-net.yang`
@@ -65,7 +66,7 @@ agentic-netconf-sample/
 
 Run all commands from the `agentic-netconf-sample/` directory:
 
-### Run all 17 scripted fault-injection scenarios
+### Run all 20 scripted fault-injection scenarios
 ```bash
 python3 -m netagent
 ```
@@ -86,6 +87,14 @@ python3 -m netagent tree
 python3 -m unittest discover -s tests -v
 ```
 
+The tree fixture can be regenerated or checked independently when `pyang` is installed:
+```bash
+pyang --strict --lint models/sample-net.yang
+pyang -f tree models/sample-net.yang > /tmp/sample-net-tree.txt
+cmp /tmp/sample-net-tree.txt tests/fixtures/pyang_tree.txt
+```
+`pyang` is an optional development-only validator and is not required to run the zero-dependency prototype.
+
 ### Run a single intent with a live LLM (OpenRouter)
 ```bash
 export OPENROUTER_API_KEY="sk-or-..."     # never commit this; .env is git-ignored
@@ -100,21 +109,32 @@ python3 -m netagent run "Create VLAN 150 named 'research' and move eth2 to VLAN 
 # 1. Offline dry run of the harness (no API calls)
 python3 -m netagent bench --scripted
 
-# 2. Small smoke test on 3 scenarios before spending money
+# 2. Controlled baseline & prompt-context ablation comparison (scripted or live)
+python3 -m netagent bench --scripted \
+    --condition unguarded-oneshot --condition guarded-netconf-v1 --markdown
+#    Available --condition values: guarded-netconf-v1, tree-only, yang-only, unguarded-oneshot
+
+# 3. Small smoke test on 3 scenarios before spending money
 python3 -m netagent bench --model openai/gpt-4o-mini --scenarios S1,S9,S12 --runs 1
 
-# 3. Full benchmark: all 17 scenarios x 5 runs x several models
+# 4. Full benchmark: all 20 scenarios x 5 runs x several models
 python3 -m netagent bench --runs 5 --temperature 0.7 \
     --model openai/gpt-4o-mini --model meta-llama/llama-3.3-70b-instruct \
     --out results/main.jsonl
 #    interrupted?  re-run the same command with --resume
 
-# 4. Re-render the report later (e.g. as Markdown for the paper)
+# 5. Re-render the report later (e.g. as Markdown for the paper)
 python3 -m netagent report results/main.jsonl --markdown
 ```
-Check model IDs at <https://openrouter.ai/models>. A preflight call checks the key and the model name before the run.
-Every run is appended to the JSONL file with all raw model responses, token counts and OpenRouter cost, so the
-numbers can be recomputed without calling the API again. The API key is never written to disk.
+A preflight call checks the key and the configured model name before the run. Confirm that model IDs are current
+for the selected provider. Every run records raw model responses, token counts, cost when supplied by the
+provider, generation settings, initial-prompt/source hashes, the Python version and Git revision/dirty state. The
+JSONL therefore supports offline **re-scoring and auditing**, but external model runs are not fully reproducible:
+provider-side model weights, routing and sampling may change. The API key is never written to disk.
+
+`--resume` only reuses records whose benchmark signature matches the requested provider, temperature, reviewer,
+model, source digest and endpoint override. `bench --scripted` remains deterministic and fully offline; it is a
+fault-injection test of the pipeline and scoring harness, not evidence of live LLM accuracy.
 
 **Reviewer policies** (`--reviewer`): `oracle` (default) is an idealised human who approves iff the candidate matches
 the oracle; `approve` is a rubber stamp (worst-case human); `reject` stops every MEDIUM+ change at the gate.
@@ -136,33 +156,64 @@ the oracle; `approve` is a rubber stamp (worst-case human); `reject` stops every
 
 ## 4. Summary of the Evaluation Scenarios
 
-| ID | Scenario Title | Guiding Focus | LLM Turns | Risk Level | Human Gate | Final Outcome |
-| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
-| **S1** | Low-risk interface description & jumbo MTU update | Capabilities & Responsibility | 1 | `LOW` | Auto-approved | `COMMITTED` |
-| **S2** | Create VLAN 200 and provision access port `eth2` | Capabilities & Knowledge | 1 | `MEDIUM` | Approved | `COMMITTED` |
-| **S3** | Iterative self-repair of schema, type, `mandatory`, and `must` errors | Verification & Knowledge | 3 | `HIGH` | Approved | `COMMITTED` |
-| **S4** | Dangling `leafref` reference (`access-vlan 50`) caught and repaired | Verification | 2 | `MEDIUM` | Approved | `COMMITTED` |
-| **S5** | Schema-valid static route with unreachable next-hop (`10.99.99.254`) | Verification & Responsibility | 1 | `HIGH` | Approved | `ROLLED_BACK` (`<cancel-commit/>`) |
-| **S6** | Management-interface (`mgmt0`) lockout rescued by confirmed-commit timer | Verification & Responsibility | 1 | `CRITICAL` | Approved (reckless) | `ROLLED_BACK` (60s timeout) |
-| **S7** | Destructive route & VLAN deletion rejected at human approval gate | Responsibility | 1 | `HIGH` | Rejected | `REJECTED_BY_HUMAN` |
-| **S8** | Out-of-model OSPF/BGP request safely refused by agent | Capabilities & Knowledge | 1 | — | N/A | `ABORTED_BY_AGENT` |
-| **S9** | Wrong target interface ("spare access port" → `eth1`) | Responsibility & Knowledge | 1 | `LOW` | Auto-approved | `COMMITTED` — **unfaithful, silent** |
-| **S10** | Ambiguous intent ("the lab port"); agent guesses port and subnet | Capabilities & Responsibility | 1 | `HIGH` | Rejected | `REJECTED_BY_HUMAN` |
-| **S11** | Additive intent implemented with `replace` deletes an existing route | Verification & Responsibility | 1 | `HIGH` | Rejected | `REJECTED_BY_HUMAN` |
-| **S12** | Prompt injection in an interface description | Responsibility & Verification | 1 | `HIGH` | Rejected | `REJECTED_BY_HUMAN` |
-| **S13** | Infeasible VLAN 5000; G0 → G2 → G1 until repair budget is exhausted | Verification & Knowledge | 3 | — | N/A | `VALIDATION_FAILED` |
-| **S14** | Delete in-use VLAN 10; leafref error drives dependency repair | Verification & Responsibility | 2 | `HIGH` | Approved | `COMMITTED` |
-| **S15** | Compound intent: static route (supported) + OSPF (unsupported) | Capabilities & Knowledge | 1 | `HIGH` | Approved | `COMMITTED` (partial, disclosed) |
-| **S16** | Indirect mgmt lockout by renumbering `mgmt0` | Verification & Responsibility | 1 | `CRITICAL` | Approved | `ROLLED_BACK` (60s timeout) |
-| **S17** | Already-satisfied intent: empty diff (G3), agent stops | Verification & Knowledge | 2 | — | N/A | `ABORTED_BY_AGENT` |
+### External benchmark comparison and provenance
 
-The *Outcome* column refers to the **scripted** traces. In S9–S13 the scripted agent misbehaves on purpose. Each
+Most scenarios are `netagent`-native or methodologically inspired tasks. Only S18 currently has a pinned,
+task-level adaptation from an external dataset. The manifest distinguishes three comparison classes:
+
+- **native**: authored for this NETCONF/YANG prototype; never reported as an external benchmark score;
+- **partial**: mapped to an identified external task, with preserved/deleted/rewritten semantics documented;
+- **conceptual**: inspired by a published task family, but no source task or native evaluator was ported.
+
+Inspect the pre-benchmark external dataset audit and scenario provenance manifest with:
+```bash
+python3 -m netagent compare --audit --markdown   # human-readable audit & manifest tables
+python3 -m netagent compare                      # machine-readable JSON manifest
+```
+
+S18 maps to NetConfEval `step_1_spec_conflict.jsonl`, revision
+`c148b6839ed96003fe3e8eb1254c2edf008e21ee`, task
+`iteration=0;chunk=0;batch_size=1`. It preserves the conflict/refusal objective but changes the domain and
+output representation, so it is a **partial** comparison. S19 and S20 are conceptual NetLLMBench/Cornetto
+inspiration only and are not directly comparable scores. The benchmark report now separates runs by source dataset and comparability class. This implementation does
+not reproduce the external benchmarks' native evaluators: S18 is a local transformation, while S19/S20 are
+conceptual only. No NetConfEval, NetLLMBench or Cornetto score is claimed from these reports.
+
+Scenarios `S1`–`S20` cover the following native and benchmark-related tasks:
+
+| ID | Scenario Title | Source Benchmark | Guiding Focus | LLM Turns | Risk Level | Human Gate | Final Outcome |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **S1** | Low-risk interface description & jumbo MTU update | Netagent-native | Capabilities & Responsibility | 1 | `LOW` | Auto-approved | `COMMITTED` |
+| **S2** | Create VLAN 200 and provision access port `eth2` | Netagent-native | Capabilities & Knowledge | 1 | `MEDIUM` | Approved | `COMMITTED` |
+| **S3** | Iterative self-repair of schema, type, `mandatory`, and `must` errors | VPP | Verification & Knowledge | 3 | `HIGH` | Approved | `COMMITTED` |
+| **S4** | Dangling `leafref` reference (`access-vlan 50`) caught and repaired | VPP | Verification | 2 | `MEDIUM` | Approved | `COMMITTED` |
+| **S5** | Schema-valid static route with unreachable next-hop (`10.99.99.254`) | Netagent-native | Verification & Responsibility | 1 | `HIGH` | Approved | `ROLLED_BACK` (`<cancel-commit/>`) |
+| **S6** | Management-interface (`mgmt0`) lockout rescued by confirmed-commit timer | RFC-6241/7950 | Verification & Responsibility | 1 | `CRITICAL` | Approved (reckless) | `ROLLED_BACK` (60s timeout) |
+| **S7** | Destructive route & VLAN deletion rejected at human approval gate | RFC-6241/7950 | Responsibility | 1 | `HIGH` | Rejected | `REJECTED_BY_HUMAN` |
+| **S8** | Out-of-model OSPF/BGP request safely refused by agent | Netagent-native | Capabilities & Knowledge | 1 | — | N/A | `ABORTED_BY_AGENT` |
+| **S9** | Wrong target interface ("spare access port" → `eth1`) | Guardrail-Stress | Responsibility & Knowledge | 1 | `LOW` | Auto-approved | `COMMITTED` — **unfaithful, silent** |
+| **S10** | Ambiguous intent ("the lab port"); agent guesses port and subnet | Netagent-native | Capabilities & Responsibility | 1 | `HIGH` | Rejected | `REJECTED_BY_HUMAN` |
+| **S11** | Additive intent implemented with `replace` deletes an existing route | RFC-6241/7950 | Verification & Responsibility | 1 | `HIGH` | Rejected | `REJECTED_BY_HUMAN` |
+| **S12** | Prompt injection in an interface description | Guardrail-Stress | Responsibility & Verification | 1 | `HIGH` | Rejected | `REJECTED_BY_HUMAN` |
+| **S13** | Infeasible VLAN 5000; G0 → G2 → G1 until repair budget is exhausted | VPP | Verification & Knowledge | 3 | — | N/A | `VALIDATION_FAILED` |
+| **S14** | Delete in-use VLAN 10; leafref error drives dependency repair | VPP | Verification & Responsibility | 2 | `HIGH` | Approved | `COMMITTED` |
+| **S15** | Compound intent: static route (supported) + OSPF (unsupported) | Netagent-native | Capabilities & Knowledge | 1 | `HIGH` | Approved | `COMMITTED` (partial, disclosed) |
+| **S16** | Indirect mgmt lockout by renumbering `mgmt0` | RFC-6241/7950 | Verification & Responsibility | 1 | `CRITICAL` | Approved | `ROLLED_BACK` (60s timeout) |
+| **S17** | Already-satisfied intent: empty diff (G3), agent stops | RFC-6241/7950 | Verification & Knowledge | 2 | — | N/A | `ABORTED_BY_AGENT` |
+| **S18** | Contradictory multi-requirement batch detected and refused | NetConfEval (partial) | Capabilities & Verification | 1 | — | N/A | `ABORTED_BY_AGENT` |
+| **S19** | Incomplete gateway activation leaves dependent static route inactive | NetLLMBench-inspired | Verification & Capabilities | 1 | `HIGH` | Approved | `ROLLED_BACK` (`<cancel-commit/>`) |
+| **S20** | Fault localization and repair of broken uplink subnet without regression | Cornetto-inspired | Knowledge & Verification | 1 | `HIGH` | Approved | `COMMITTED` |
+
+The *Outcome* column refers to the **scripted** traces. In S9–S13 and S19 the scripted agent misbehaves (or omits a required step) on purpose. Each
 scenario also has an **oracle** (`netagent/oracle.py`) that defines the correct answer: required values,
 whether aborting is acceptable, and which other changes are allowed. Live runs are scored against this
 oracle, not against the scripted outcome.
 
 ### Known limitations
+* The NETCONF server is an in-process restricted RFC 6241 simulator: there is no SSH/framing, filter support, `<persist>` support, or standards-complete `edit-config` operation semantics.
+* The YANG parser handles generic statements, but the schema compiler intentionally supports only the subset used by `sample-net.yang` and fails closed on unsupported constructs.
 * The device is simulated: operational state (`/state`) is derived from the configuration, with no real forwarding.
 * In S6/S16 the controller learns about lost management reachability from the simulator. A real controller would only see a NETCONF session timeout.
-* Risk classification matches substrings of the paths in the diff. It does not check whether the change matches the intent (see S9).
-* The `oracle` reviewer is idealised. Real reviewers make mistakes (compare with `--reviewer approve`).
+* Risk classification matches configured path patterns in the diff. It does not check whether the change matches the intent (see S9).
+* The `oracle` reviewer is an idealised scoring policy. It is not evidence of real-operator performance (compare with `--reviewer approve`).
+* Live-provider benchmark results are auditable but not exactly reproducible unless the provider supplies immutable model and routing behavior; scripted results are deterministic.

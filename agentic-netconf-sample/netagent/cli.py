@@ -11,7 +11,15 @@ from typing import List, Optional
 
 from .datatree import to_xml_string
 from .llm import PROVIDERS, LLMError, OpenAICompatibleLLM, ScriptedLLM
-from .pipeline import Outcome, PipelineResult, ReviewRequest, run_pipeline
+from .pipeline import (
+    CONDITIONS,
+    DEFAULT_CONDITION,
+    Outcome,
+    PipelineResult,
+    ReviewRequest,
+    resolve_condition,
+    run_pipeline,
+)
 from .policy import RiskLevel
 from .scenarios import Scenario, get_scenarios, make_default_device
 from .yang.schema import DEFAULT_MODEL, load_schema
@@ -26,7 +34,11 @@ def print_scenario_report(sc: Scenario, res: PipelineResult, show_transcript: bo
     bar = "=" * 78
     print(bar)
     print(f"{sc.id}: {sc.title}")
+    from .comparison import comparison_for_scenario
+
+    comparison = comparison_for_scenario(sc.id)
     print(f"Guiding Focus : {sc.guiding_focus}")
+    print(f"Source Track  : {comparison.source_dataset} ({comparison.comparability})")
     print(f"Operator Intent: \"{sc.intent}\"")
     print("-" * 78)
     for step in res.steps:
@@ -164,7 +176,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--transcript", action="store_true", help="Show full NETCONF XML transcripts"
     )
 
-    p_one = sub.add_parser("scenario", help="Run a single scripted scenario by ID (S1..S17)")
+    p_one = sub.add_parser("scenario", help="Run a single scripted scenario by ID (S1..S20)")
     p_one.add_argument("id", help="Scenario ID, e.g. S1, S3, S5, S6")
     p_one.add_argument(
         "--transcript", action="store_true", help="Show full NETCONF XML transcript"
@@ -172,6 +184,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_one.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
 
     sub.add_parser("tree", help="Print the RFC 8340 YANG schema tree for sample-net.yang")
+    p_cmp = sub.add_parser(
+        "compare",
+        help="Print the external-benchmark provenance manifest or pre-benchmark audit",
+    )
+    p_cmp.add_argument(
+        "--audit", action="store_true",
+        help="Print the full pre-benchmark external dataset audit table",
+    )
+    p_cmp.add_argument("--markdown", action="store_true", help="Emit audit tables as Markdown")
 
     p_run = sub.add_parser(
         "run",
@@ -184,6 +205,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Model name, e.g. openai/gpt-4o-mini on OpenRouter (default: gpt-4o-mini)",
     )
     _add_llm_args(p_run, default_temperature=0.0)
+    p_run.add_argument(
+        "--condition",
+        choices=list(CONDITIONS),
+        default=DEFAULT_CONDITION,
+        help=f"Prompt/guardrail condition (default: {DEFAULT_CONDITION})",
+    )
     p_run.add_argument(
         "--approve",
         choices=["ask", "yes", "no"],
@@ -206,6 +233,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                          help="Comma-separated scenario IDs (default: all), e.g. S1,S9,S12")
     p_bench.add_argument("--reviewer", choices=["oracle", "approve", "reject"], default="oracle",
                          help="Simulated reviewer for MEDIUM+ changes (default: oracle = idealised human)")
+    p_bench.add_argument("--condition", action="append", choices=list(CONDITIONS), default=[],
+                         help=f"Prompt/guardrail condition (repeatable; default: {DEFAULT_CONDITION})")
     p_bench.add_argument("--workers", type=int, default=4, help="Parallel runs (default: 4)")
     p_bench.add_argument("--out", default=None,
                          help="Output JSONL file (default: results/bench-<timestamp>.jsonl)")
@@ -225,6 +254,15 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.cmd == "tree":
         print(schema.tree_text(), end="")
+        return 0
+
+    if args.cmd == "compare":
+        from .comparison import comparison_manifest, render_comparison_audit
+
+        if args.audit or args.markdown:
+            print(render_comparison_audit(markdown=args.markdown))
+        else:
+            print(json.dumps(comparison_manifest(), indent=2))
         return 0
 
     if args.cmd == "scenario":
@@ -259,6 +297,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 provider=args.provider, temperature=args.temperature,
                 reviewer=args.reviewer, workers=args.workers, scripted=args.scripted,
                 base_url=args.base_url, resume=args.resume,
+                conditions=args.condition or [DEFAULT_CONDITION],
                 log=lambda m: print(m, file=sys.stderr, flush=True),
             )
         except (LLMError, ValueError) as exc:
@@ -270,6 +309,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.cmd == "run":
         device = make_default_device(schema)
+        spec = resolve_condition(args.condition)
         try:
             llm = OpenAICompatibleLLM(model=args.model, base_url=args.base_url,
                                       provider=args.provider, temperature=args.temperature)
@@ -288,6 +328,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 llm=llm,
                 intent=args.intent,
                 approval_callback=cb,
+                approval_threshold=(RiskLevel.MEDIUM if spec.enforce_human_gate else None),
+                max_attempts=spec.max_attempts,
+                prompt_mode=spec.prompt_mode,
+                use_confirmed_commit=spec.use_confirmed_commit,
             )
         except LLMError as exc:
             print(f"error: {exc}", file=sys.stderr)

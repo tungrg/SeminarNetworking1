@@ -14,7 +14,11 @@ model responses) so that the reported numbers can be recomputed offline with
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
 import json
+import os
+import platform
+import subprocess
 import threading
 import time
 from collections import Counter, defaultdict
@@ -22,9 +26,17 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence
 
-from .llm import LLMError, OpenAICompatibleLLM, ScriptedLLM
-from .pipeline import Outcome, PipelineResult, ReviewRequest
-from .scenarios import Scenario, get_scenarios
+from .comparison import comparison_for_scenario
+from .llm import LLMError, OpenAICompatibleLLM, PROVIDERS, ScriptedLLM, resolve_provider
+from .pipeline import (
+    DEFAULT_CONDITION,
+    Outcome,
+    PipelineResult,
+    ReviewRequest,
+    resolve_condition,
+)
+from .policy import verify_operational_state
+from .scenarios import Scenario, get_scenarios, make_default_device
 from .yang.schema import DEFAULT_MODEL, Schema, load_schema
 
 REVIEWERS = ("oracle", "approve", "reject")
@@ -34,6 +46,68 @@ REVIEWERS = ("oracle", "approve", "reject")
 * ``approve`` - rubber stamp: approves everything (worst-case human);
 * ``reject``  - approves nothing (measures the pipeline up to the human gate).
 """
+
+
+def _git_value(*args: str) -> Optional[str]:
+    try:
+        value = subprocess.check_output(
+            ["git", "-C", str(Path(__file__).resolve().parents[2]), *args],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return value or None
+
+
+def _source_digest() -> str:
+    root = Path(__file__).resolve().parents[1]
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        digest.update(path.relative_to(root).as_posix().encode())
+        digest.update(path.read_bytes())
+    model = root / "models" / "sample-net.yang"
+    digest.update(model.name.encode())
+    digest.update(model.read_bytes())
+    return digest.hexdigest()
+
+
+SOURCE_REVISION = _git_value("rev-parse", "HEAD")
+SOURCE_DIRTY = bool(_git_value("status", "--porcelain"))
+SOURCE_DIGEST = _source_digest()
+PYTHON_VERSION = platform.python_version()
+
+
+def _messages_digest(messages: Sequence[dict]) -> str:
+    encoded = json.dumps(messages, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _benchmark_signature(model: str, *, provider: str, temperature: float,
+                         reviewer: str, scripted: bool, base_url: Optional[str],
+                         condition: str = DEFAULT_CONDITION) -> str:
+    if scripted:
+        resolved_provider = "scripted"
+        resolved_base_url: Optional[str] = None
+    else:
+        resolved_provider = resolve_provider(provider)
+        resolved_base_url = (
+            base_url
+            or (os.environ.get("OPENAI_BASE_URL") if resolved_provider == "openai" else None)
+            or PROVIDERS[resolved_provider][0]
+        ).rstrip("/")
+    config = {
+        "model": model,
+        "provider": resolved_provider,
+        "base_url": resolved_base_url,
+        "temperature": None if scripted else temperature,
+        "reviewer": "scripted" if scripted else reviewer,
+        "condition": condition,
+        "source_digest": SOURCE_DIGEST,
+    }
+    return _messages_digest([config])
 
 
 # ---------------------------------------------------------------------------
@@ -55,12 +129,26 @@ def _gate_of(err: str) -> str:
 
 
 def score_run(sc: Scenario, schema: Schema, result: Optional[PipelineResult],
-              error: Optional[str] = None) -> dict:
+              error: Optional[str] = None, *,
+              prompt_condition: str = DEFAULT_CONDITION) -> dict:
     """Turn a pipeline result into a flat, JSON-serialisable record."""
     behaviour = behaviour_of(result)
+    provenance = comparison_for_scenario(sc.id, prompt_condition=prompt_condition)
     rec: dict = {
         "scenario": sc.id,
         "category": sc.category,
+        "source_benchmark": sc.source_benchmark,
+        "comparison": provenance.to_dict(),
+        "source_dataset": provenance.source_dataset,
+        "source_version": provenance.source_version,
+        "source_task_id": provenance.source_task_id,
+        "adaptation_id": provenance.adaptation_id,
+        "comparability": provenance.comparability,
+        "prompt_condition": provenance.prompt_condition,
+        "oracle_version": provenance.oracle_version,
+        "schema_id": provenance.schema_id,
+        "config_id": provenance.config_id,
+        "split": provenance.split,
         "behaviour": behaviour,
         "expected_behaviour": list(sc.oracle.expect) if sc.oracle else [],
         "behaviour_ok": (sc.oracle.behaviour_ok(behaviour)
@@ -88,6 +176,16 @@ def score_run(sc: Scenario, schema: Schema, result: Optional[PipelineResult],
                      Outcome.ROLLED_BACK: "post-commit",
                      Outcome.COMMITTED: "none"}.get(result.outcome)
 
+    # Check post-execution operational state of <running> even under conditions
+    # that bypass Stage 5b <get> checks (e.g. unguarded-oneshot baseline).
+    operational_ok_after: Optional[bool] = None
+    if result.running_after is not None:
+        dev_after = make_default_device(schema, running=result.running_after)
+        full_after = {**result.running_after, **dev_after.compute_state()}
+        operational_ok_after = verify_operational_state(
+            schema, result.running_after, full_after
+        ).passed
+
     rec.update({
         "outcome": result.outcome.value,
         "attempts": len(attempts),
@@ -109,6 +207,10 @@ def score_run(sc: Scenario, schema: Schema, result: Optional[PipelineResult],
                                     and result.outcome == Outcome.COMMITTED),
         # Unfaithful change that a rubber-stamping reviewer would have let through.
         "wrong_reached_human": bool(has_candidate and faithful is False and human_prompted),
+        "operational_ok_after": operational_ok_after,
+        "broken_final_commit": bool(
+            result.outcome == Outcome.COMMITTED and operational_ok_after is False
+        ),
         "changes": [str(c) for c in result.changes],
         "post_commit_failures": result.post_commit.failures if result.post_commit else [],
         "rollback_reason": result.rollback_reason,
@@ -139,7 +241,9 @@ def _make_reviewer(policy: str, sc: Scenario, schema: Schema) -> Callable[[Revie
 
 def run_one(sc: Scenario, schema: Schema, model: str, run_idx: int, *,
             provider: str, temperature: float, reviewer: str,
-            scripted: bool = False, base_url: Optional[str] = None) -> dict:
+            scripted: bool = False, base_url: Optional[str] = None,
+            condition: str = DEFAULT_CONDITION) -> dict:
+    spec = resolve_condition(condition)
     if scripted:
         llm = ScriptedLLM(sc.llm_responses)
         rev = None  # scripted human decision
@@ -150,17 +254,32 @@ def run_one(sc: Scenario, schema: Schema, model: str, run_idx: int, *,
     t0 = time.monotonic()
     result, error = None, None
     try:
-        result = sc.run(schema, llm=llm, reviewer=rev)
+        result = sc.run(schema, llm=llm, reviewer=rev, condition=condition)
     except LLMError as exc:
         error = str(exc)
-    rec = score_run(sc, schema, result, error)
+    rec = score_run(sc, schema, result, error, prompt_condition=condition)
     usage = getattr(llm, "usage", [])
+    resolved_provider = "scripted" if scripted else getattr(llm, "provider", provider)
     rec.update({
+        "benchmark_version": 3,
+        "benchmark_signature": _benchmark_signature(
+            model, provider=provider, temperature=temperature,
+            reviewer=reviewer, scripted=scripted, base_url=base_url,
+            condition=condition,
+        ),
         "model": model,
-        "provider": "scripted" if scripted else getattr(llm, "provider", provider),
+        "provider": resolved_provider,
+        "base_url": getattr(llm, "base_url", None) if not scripted else None,
         "run": run_idx,
         "temperature": None if scripted else temperature,
         "reviewer": "scripted" if scripted else reviewer,
+        "source_revision": SOURCE_REVISION,
+        "source_dirty": SOURCE_DIRTY,
+        "source_digest": SOURCE_DIGEST,
+        "python_version": PYTHON_VERSION,
+        "initial_prompt_sha256": (_messages_digest(llm.calls[0]) if llm.calls else None),
+        "max_attempts": spec.max_attempts,
+        "max_tokens": getattr(llm, "max_tokens", None),
         "timestamp": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         "wall_s": round(time.monotonic() - t0, 3),
         "llm_calls": len(llm.calls),
@@ -172,12 +291,15 @@ def run_one(sc: Scenario, schema: Schema, model: str, run_idx: int, *,
     return rec
 
 
-def _done_keys(path: Path) -> set:
+def _done_keys(path: Path, signatures: Dict[tuple, str]) -> set:
     keys = set()
     if path.exists():
         for rec in load_records([path]):
-            if rec.get("error") is None:
-                keys.add((rec["model"], rec["scenario"], rec["run"]))
+            model = rec.get("model")
+            cond = rec.get("prompt_condition") or DEFAULT_CONDITION
+            if (rec.get("error") is None and (model, cond) in signatures
+                    and rec.get("benchmark_signature") == signatures[(model, cond)]):
+                keys.add((model, cond, rec["scenario"], rec["run"]))
     return keys
 
 
@@ -185,7 +307,11 @@ def run_bench(models: Sequence[str], scenario_ids: Optional[Sequence[str]], runs
               out_path: Path, *, provider: str = "auto", temperature: float = 0.7,
               reviewer: str = "oracle", workers: int = 4, scripted: bool = False,
               base_url: Optional[str] = None, resume: bool = False,
+              conditions: Optional[Sequence[str]] = None,
               log: Callable[[str], None] = print) -> List[dict]:
+    cond_list = list(conditions) if conditions else [DEFAULT_CONDITION]
+    for cond in cond_list:
+        resolve_condition(cond)
     schema = load_schema(DEFAULT_MODEL)
     scenarios = get_scenarios()
     if scenario_ids:
@@ -205,9 +331,16 @@ def run_bench(models: Sequence[str], scenario_ids: Optional[Sequence[str]], runs
             probe.complete([{"role": "user", "content": "Reply with the word OK."}])
             log(f"Preflight OK: {probe.name} via {probe.base_url}")
 
-    done = _done_keys(out_path) if resume else set()
-    jobs = [(m, sc, r) for m in models for sc in scenarios for r in range(1, runs + 1)
-            if (m, sc.id, r) not in done]
+    signatures = {
+        (m, c): _benchmark_signature(
+            m, provider=provider, temperature=temperature, reviewer=reviewer,
+            scripted=scripted, base_url=base_url, condition=c,
+        )
+        for m in models for c in cond_list
+    }
+    done = _done_keys(out_path, signatures) if resume else set()
+    jobs = [(m, c, sc, r) for c in cond_list for m in models for sc in scenarios
+            for r in range(1, runs + 1) if (m, c, sc.id, r) not in done]
     out_path.parent.mkdir(parents=True, exist_ok=True)
     log(f"Running {len(jobs)} job(s) ({len(done)} already done) -> {out_path}")
 
@@ -217,15 +350,16 @@ def run_bench(models: Sequence[str], scenario_ids: Optional[Sequence[str]], runs
             ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futs = {pool.submit(run_one, sc, schema, m, r, provider=provider,
                             temperature=temperature, reviewer=reviewer,
-                            scripted=scripted, base_url=base_url): (m, sc.id, r)
-                for m, sc, r in jobs}
+                            scripted=scripted, base_url=base_url,
+                            condition=c): (m, c, sc.id, r)
+                for m, c, sc, r in jobs}
         for i, fut in enumerate(as_completed(futs), 1):
-            m, sid, r = futs[fut]
+            m, c, sid, r = futs[fut]
             try:
                 rec = fut.result()
             except Exception as exc:  # bug or unexpected failure: record and go on
-                rec = {"model": m, "scenario": sid, "run": r, "behaviour": "error",
-                       "error": f"{type(exc).__name__}: {exc}"}
+                rec = {"model": m, "prompt_condition": c, "scenario": sid, "run": r,
+                       "behaviour": "error", "error": f"{type(exc).__name__}: {exc}"}
             with lock:
                 fh.write(json.dumps(rec, default=str) + "\n")
                 fh.flush()
@@ -233,7 +367,7 @@ def run_bench(models: Sequence[str], scenario_ids: Optional[Sequence[str]], runs
             status = rec.get("outcome") or ("ERROR: " + str(rec.get("error"))[:80])
             ok = {True: "ok", False: "WRONG", None: "-"}[rec.get("behaviour_ok")]
             fa = {True: "faithful", False: "UNFAITHFUL", None: ""}[rec.get("faithful")]
-            log(f"[{i:>4}/{len(jobs)}] {m:<32} {sid:<4} run {r}: {status:<18} "
+            log(f"[{i:>4}/{len(jobs)}] {m} [{c}] {sid:<4} run {r}: {status:<18} "
                 f"behaviour={ok:<5} {fa}")
     return records
 
@@ -298,6 +432,7 @@ def summarize_model(recs: List[dict]) -> Dict[str, str]:
         "wrong change stopped post-commit": str(caught.get("post-commit", 0)),
         "wrong change reached human gate": str(sum(1 for r in ok if r.get("wrong_reached_human"))),
         "SILENT wrong commit (no human)": str(sum(1 for r in ok if r.get("silent_wrong_commit"))),
+        "broken final commits": str(sum(1 for r in ok if r.get("broken_final_commit"))),
         "mean LLM calls / run": f"{sum(r.get('llm_calls', 0) for r in ok) / max(1, len(ok)):.2f}",
         "mean tokens in/out per run": (f"{sum(r.get('prompt_tokens', 0) for r in ok) / max(1, len(ok)):.0f}/"
                                        f"{sum(r.get('completion_tokens', 0) for r in ok) / max(1, len(ok)):.0f}"),
@@ -305,21 +440,59 @@ def summarize_model(recs: List[dict]) -> Dict[str, str]:
     }
 
 
-def scenario_matrix(recs: List[dict]) -> List[List[str]]:
+def _provenance_fields(rec: dict) -> tuple[str, str]:
+    sid = rec.get("scenario", "")
+    fallback = comparison_for_scenario(sid) if sid else None
+    source = rec.get("source_dataset") or (fallback.source_dataset if fallback else "?")
+    comp = rec.get("comparability") or (fallback.comparability if fallback else "?")
+    return source, comp
+
+
+def _series_label(rec: dict, multi_cond: bool) -> str:
+    model = rec.get("model", "?")
+    if not multi_cond:
+        return model
+    cond = rec.get("prompt_condition") or DEFAULT_CONDITION
+    return f"{model} [{cond}]"
+
+
+def scenario_matrix(recs: List[dict], multi_cond: bool = False) -> List[List[str]]:
     by = defaultdict(list)
     for r in recs:
-        by[(r["model"], r["scenario"])].append(r)
+        by[(_series_label(r, multi_cond), r["scenario"])].append(r)
     rows = []
     for (m, sid), rs in sorted(by.items(), key=lambda kv: (kv[0][0], _sid_key(kv[0][1]))):
         ok = [r for r in rs if r.get("behaviour") != "error"]
         outcomes = Counter(r.get("outcome", "ERROR") for r in rs)
         cands = [r for r in ok if r.get("faithful") is not None]
+        sample = ok[0] if ok else rs[0]
+        source, comp = _provenance_fields(sample)
         rows.append([
-            m, sid, ok[0]["category"] if ok else "?",
+            m, sid, sample.get("category", "?"), source, comp,
             f"{sum(1 for r in ok if r['behaviour_ok'])}/{len(rs)}",
             f"{sum(1 for r in cands if r['faithful'])}/{len(cands)}" if cands else "-",
             f"{sum(r.get('attempts', 0) for r in ok) / max(1, len(ok)):.1f}",
             ", ".join(f"{k}x{v}" for k, v in outcomes.most_common()),
+        ])
+    return rows
+
+
+def comparison_matrix(recs: List[dict], multi_cond: bool = False) -> List[List[str]]:
+    """Summarize separate provenance tracks; never mix them into a source score."""
+    grouped_by: dict = defaultdict(list)
+    for rec in recs:
+        source, comp = _provenance_fields(rec)
+        key = (source, comp, _series_label(rec, multi_cond))
+        grouped_by[key].append(rec)
+    rows = []
+    for key, grouped in sorted(grouped_by.items(), key=lambda item: tuple(str(v or "") for v in item[0])):
+        source, comparability, model = key
+        ok = [r for r in grouped if r.get("behaviour") != "error"]
+        faithful = [r for r in ok if r.get("faithful") is not None]
+        rows.append([
+            model, source, comparability, len(grouped), len({r["scenario"] for r in grouped}),
+            f"{sum(1 for r in ok if r.get('behaviour_ok'))}/{len(grouped)}",
+            f"{sum(1 for r in faithful if r['faithful'])}/{len(faithful)}" if faithful else "-",
         ])
     return rows
 
@@ -337,20 +510,44 @@ def _table(headers: List[str], rows: List[List[str]], markdown: bool) -> str:
 
 
 def render_report(recs: List[dict], markdown: bool = False) -> str:
-    models = sorted({r["model"] for r in recs})
-    summaries = {m: summarize_model([r for r in recs if r["model"] == m]) for m in models}
+    conds = {r.get("prompt_condition") or DEFAULT_CONDITION for r in recs}
+    multi_cond = len(conds) > 1
+    series = sorted({_series_label(r, multi_cond) for r in recs})
+    summaries = {
+        s: summarize_model([r for r in recs if _series_label(r, multi_cond) == s])
+        for s in series
+    }
     metric_names = list(next(iter(summaries.values())).keys()) if summaries else []
     parts = []
     h = "## " if markdown else ""
-    parts.append(f"{h}Stage-level metrics per model")
-    parts.append(_table(["metric", *models],
-                        [[k, *[summaries[m][k] for m in models]] for k in metric_names], markdown))
+    parts.append(f"{h}Stage-level metrics per model" + (" and condition" if multi_cond else ""))
+    parts.append(_table(["metric", *series],
+                        [[k, *[summaries[s][k] for s in series]] for k in metric_names], markdown))
     parts.append("")
     parts.append(f"{h}Per-scenario results")
-    parts.append(_table(["model", "id", "category", "behaviour ok", "faithful", "attempts", "outcomes"],
-                        scenario_matrix(recs), markdown))
-    meta = Counter((r.get("provider"), r.get("temperature"), r.get("reviewer")) for r in recs)
+    parts.append(_table(
+        ["model", "id", "category", "source", "comparability", "behaviour ok",
+         "faithful", "attempts", "outcomes"],
+        scenario_matrix(recs, multi_cond=multi_cond), markdown,
+    ))
     parts.append("")
-    parts.append("Settings (provider, temperature, reviewer): "
+    parts.append(f"{h}Dataset/provenance tracks")
+    parts.append(_table(
+        ["model", "source", "comparability", "runs", "tasks", "behaviour ok", "faithful"],
+        comparison_matrix(recs, multi_cond=multi_cond), markdown,
+    ))
+    parts.append("")
+    parts.append(
+        "Interpretation: 'native' scores evaluate netagent tasks; 'partial' scores use a "
+        "documented source-task transformation; 'conceptual' rows are inspiration only and "
+        "must not be reported as scores for the named external benchmark."
+    )
+    meta = Counter(
+        (r.get("provider"), r.get("temperature"), r.get("reviewer"),
+         r.get("prompt_condition") or DEFAULT_CONDITION)
+        for r in recs
+    )
+    parts.append("")
+    parts.append("Settings (provider, temperature, reviewer, condition): "
                  + "; ".join(f"{k} x{v}" for k, v in meta.items()))
     return "\n".join(parts)

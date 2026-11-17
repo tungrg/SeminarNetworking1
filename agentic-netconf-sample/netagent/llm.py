@@ -73,11 +73,33 @@ nc:operation="delete" | "remove" | "create" | "replace" with \
 xmlns:nc="%(base)s" declared.
 """
 
+PROMPT_MODES = ("tree+yang", "tree-only", "yang-only", "none")
 
-def build_initial_messages(schema: Schema, intent: str, running_xml: str) -> List[Message]:
-    system = SYSTEM_PROMPT % {"base": BASE_NS, "ns": schema.namespace}
-    system += "\nSchema tree (RFC 8340 notation):\n" + schema.tree_text()
-    system += "\nYANG module source:\n" + schema.source
+UNGUARDED_SYSTEM_PROMPT = SYSTEM_PROMPT.replace(
+    "You never commit: deterministic checks and possibly a human will review "
+    "your proposal before anything is applied.\n\n"
+    "The device implements only the YANG module given below. Use only data nodes "
+    "that exist in this module and respect all type restrictions.",
+    "Infer valid configuration nodes from the current running configuration shown below.",
+)
+
+
+def build_initial_messages(
+    schema: Schema,
+    intent: str,
+    running_xml: str,
+    prompt_mode: str = "tree+yang",
+) -> List[Message]:
+    if prompt_mode not in PROMPT_MODES:
+        raise ValueError(
+            f"unknown prompt_mode {prompt_mode!r}; choose from {', '.join(PROMPT_MODES)}"
+        )
+    template = UNGUARDED_SYSTEM_PROMPT if prompt_mode == "none" else SYSTEM_PROMPT
+    system = template % {"base": BASE_NS, "ns": schema.namespace}
+    if prompt_mode in ("tree+yang", "tree-only"):
+        system += "\nSchema tree (RFC 8340 notation):\n" + schema.tree_text()
+    if prompt_mode in ("tree+yang", "yang-only"):
+        system += "\nYANG module source:\n" + schema.source
     user = (f"Change request from the operator:\n{intent}\n\n"
             f"Current running configuration:\n{running_xml}\n")
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]

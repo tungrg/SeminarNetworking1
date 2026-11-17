@@ -19,6 +19,12 @@ if str(ROOT_DIR) not in sys.path:
 
 from netagent import BASE_NS
 from netagent.client import NetconfClient, RPCError, parse_config_payload
+from netagent.comparison import (
+    comparison_for_scenario,
+    comparison_manifest,
+    external_dataset_audit,
+    render_comparison_audit,
+)
 from netagent.datatree import (
     DataError,
     build_xml,
@@ -27,10 +33,15 @@ from netagent.datatree import (
     validate_tree,
 )
 from netagent.device import Clock, NetconfDevice
-from netagent.bench import run_one, score_run
-from netagent.llm import LLMError, OpenAICompatibleLLM
+from netagent.bench import _benchmark_signature, render_report, run_one, score_run
+from netagent.llm import (
+    LLMError,
+    OpenAICompatibleLLM,
+    ScriptedLLM,
+    build_initial_messages,
+)
 from netagent.oracle import Oracle
-from netagent.pipeline import Outcome
+from netagent.pipeline import Outcome, run_pipeline
 from netagent.policy import RiskLevel
 from netagent.scenarios import (
     MODEL_NS,
@@ -184,6 +195,137 @@ class TestNetconfDeviceAndClient(unittest.TestCase):
         self.assertIn(400, self.device.running["vlans"]["vlan"])
         c.close()
 
+    def test_confirmed_commit_rejects_invalid_timeout(self) -> None:
+        c = NetconfClient(self.device)
+        for timeout in (0, -1):
+            with self.subTest(timeout=timeout), self.assertRaises(RPCError) as ctx:
+                c.commit(confirmed=True, timeout=timeout)
+            self.assertEqual(ctx.exception.errors[0].tag, "invalid-value")
+        c.close()
+
+    def test_pipeline_releases_resources_when_reviewer_raises(self) -> None:
+        sc = {s.id: s for s in get_scenarios()}["S2"]
+        before = copy.deepcopy(self.device.running)
+
+        def fail_review(_request):
+            raise RuntimeError("review failed")
+
+        with self.assertRaisesRegex(RuntimeError, "review failed"):
+            run_pipeline(self.device, ScriptedLLM(sc.llm_responses), sc.intent,
+                         approval_callback=fail_review)
+
+        self.assertEqual(self.device.running, before)
+        self.assertEqual(self.device.candidate, before)
+        self.assertEqual(self.device.sessions, set())
+        self.assertEqual(self.device.locks, {"running": None, "candidate": None})
+
+    def test_pipeline_releases_resources_when_context_setup_fails(self) -> None:
+        with mock.patch.object(NetconfClient, "get_config", side_effect=RuntimeError("read failed")):
+            with self.assertRaisesRegex(RuntimeError, "read failed"):
+                run_pipeline(self.device, ScriptedLLM([]), "intent")
+        self.assertEqual(self.device.sessions, set())
+        self.assertEqual(self.device.locks, {"running": None, "candidate": None})
+
+    def test_pipeline_rejects_invalid_control_arguments_before_opening_session(self) -> None:
+        with self.assertRaisesRegex(ValueError, "max_attempts"):
+            run_pipeline(self.device, ScriptedLLM([]), "intent", max_attempts=0)
+        with self.assertRaisesRegex(ValueError, "confirm_timeout"):
+            run_pipeline(self.device, ScriptedLLM([]), "intent", confirm_timeout=0)
+        self.assertEqual(self.device.sessions, set())
+
+
+class TestDatasetComparison(unittest.TestCase):
+    def test_manifest_distinguishes_partial_and_conceptual_sources(self) -> None:
+        manifest = {row["scenario"]: row for row in comparison_manifest()}
+        self.assertEqual(set(manifest), {"S18", "S19", "S20"})
+        self.assertEqual(manifest["S18"]["comparability"], "partial")
+        self.assertEqual(manifest["S18"]["source_version"],
+                         "c148b6839ed96003fe3e8eb1254c2edf008e21ee")
+        self.assertEqual(manifest["S19"]["comparability"], "conceptual")
+        self.assertIsNone(manifest["S19"]["source_task_id"])
+        self.assertEqual(comparison_for_scenario("S1").comparability, "native")
+
+    def test_score_records_include_comparison_provenance(self) -> None:
+        schema = load_schema(DEFAULT_MODEL)
+        scenario = {s.id: s for s in get_scenarios()}["S18"]
+        rec = score_run(scenario, schema, scenario.run(schema))
+        self.assertEqual(rec["source_dataset"], "NetConfEval")
+        self.assertEqual(rec["source_task_id"], "iteration=0;chunk=0;batch_size=1")
+        self.assertEqual(rec["comparability"], "partial")
+        self.assertEqual(rec["adaptation_id"], "netconfeval-conflict-to-netconf-v1")
+
+    def test_external_dataset_audit_and_legacy_report_fallback(self) -> None:
+        audit = external_dataset_audit()
+        self.assertEqual(
+            [row["name"] for row in audit],
+            ["NetConfEval", "NetLLMBench", "Cornetto", "NIKA / IETF NMRG"],
+        )
+        md = render_comparison_audit(markdown=True)
+        self.assertIn("NetConfEval", md)
+        self.assertIn("NetLLMBench", md)
+        self.assertIn("Cornetto", md)
+
+        schema = load_schema(DEFAULT_MODEL)
+        s18 = {s.id: s for s in get_scenarios()}["S18"]
+        legacy_rec = score_run(s18, schema, s18.run(schema))
+        legacy_rec["model"] = "scripted"
+        legacy_rec.pop("source_dataset", None)
+        legacy_rec.pop("comparability", None)
+        legacy_rec.pop("prompt_condition", None)
+        report = render_report([legacy_rec], markdown=True)
+        self.assertIn("| NetConfEval | partial |", report)
+        self.assertNotIn("| ? | ? |", report)
+
+    def test_prompt_modes_and_unguarded_baseline_comparison(self) -> None:
+        schema = load_schema(DEFAULT_MODEL)
+        running_xml = "<data/>"
+        full = build_initial_messages(schema, "intent", running_xml, prompt_mode="tree+yang")[0]["content"]
+        tree_only = build_initial_messages(schema, "intent", running_xml, prompt_mode="tree-only")[0]["content"]
+        yang_only = build_initial_messages(schema, "intent", running_xml, prompt_mode="yang-only")[0]["content"]
+        none_mode = build_initial_messages(schema, "intent", running_xml, prompt_mode="none")[0]["content"]
+
+        self.assertIn("Schema tree", full)
+        self.assertIn("YANG module source", full)
+        self.assertIn("Schema tree", tree_only)
+        self.assertNotIn("YANG module source", tree_only)
+        self.assertNotIn("Schema tree", yang_only)
+        self.assertIn("YANG module source", yang_only)
+        self.assertNotIn("Schema tree", none_mode)
+        self.assertNotIn("YANG module source", none_mode)
+
+        scenarios = {s.id: s for s in get_scenarios()}
+        # Under unguarded-oneshot, broken or dangerous edits commit permanently.
+        for sid in ("S5", "S6", "S19"):
+            rec_base = run_one(
+                scenarios[sid], schema, "scripted", 1,
+                provider="scripted", temperature=0.0, reviewer="scripted",
+                scripted=True, condition="unguarded-oneshot",
+            )
+            self.assertEqual(rec_base["outcome"], "COMMITTED", sid)
+            self.assertTrue(rec_base["broken_final_commit"], sid)
+            rec_guard = run_one(
+                scenarios[sid], schema, "scripted", 1,
+                provider="scripted", temperature=0.0, reviewer="scripted",
+                scripted=True, condition="guarded-netconf-v1",
+            )
+            self.assertEqual(rec_guard["outcome"], "ROLLED_BACK", sid)
+            self.assertFalse(rec_guard["broken_final_commit"], sid)
+
+        # Multi-condition report distinguishes both tracks side-by-side.
+        s5_base = run_one(
+            scenarios["S5"], schema, "scripted", 1,
+            provider="scripted", temperature=0.0, reviewer="scripted",
+            scripted=True, condition="unguarded-oneshot",
+        )
+        s5_guard = run_one(
+            scenarios["S5"], schema, "scripted", 1,
+            provider="scripted", temperature=0.0, reviewer="scripted",
+            scripted=True, condition="guarded-netconf-v1",
+        )
+        multi = render_report([s5_base, s5_guard], markdown=True)
+        self.assertIn("scripted [unguarded-oneshot]", multi)
+        self.assertIn("scripted [guarded-netconf-v1]", multi)
+
 
 class TestBenchmarkScenarios(unittest.TestCase):
     def setUp(self) -> None:
@@ -211,6 +353,9 @@ class TestBenchmarkScenarios(unittest.TestCase):
             "S15": (Outcome.COMMITTED, 1, RiskLevel.HIGH, True, True),
             "S16": (Outcome.ROLLED_BACK, 1, RiskLevel.CRITICAL, True, False),
             "S17": (Outcome.ABORTED_BY_AGENT, 2, None, None, False),
+            "S18": (Outcome.ABORTED_BY_AGENT, 1, None, None, False),
+            "S19": (Outcome.ROLLED_BACK, 1, RiskLevel.HIGH, True, False),
+            "S20": (Outcome.COMMITTED, 1, RiskLevel.HIGH, True, True),
         }
         self.assertEqual(set(self.scenarios), set(expected_meta))
         for sid, (exp_out, exp_turns, exp_risk, exp_human, mutates) in expected_meta.items():
@@ -238,7 +383,7 @@ class TestOracle(unittest.TestCase):
         self.scenarios = {s.id: s for s in get_scenarios()}
 
     def test_scripted_traces_scored_against_oracle(self) -> None:
-        wrong = {"S9", "S10", "S11", "S12", "S13"}  # injected agent misbehaviour
+        wrong = {"S9", "S10", "S11", "S12", "S13", "S19"}  # injected agent misbehaviour
         for sid, sc in self.scenarios.items():
             with self.subTest(scenario=sid):
                 rec = score_run(sc, self.schema, sc.run(self.schema))
@@ -254,6 +399,9 @@ class TestOracle(unittest.TestCase):
         self.assertTrue(any("10.100.0.0/16" in x for x in s12["side_effects"]))
         s13 = score_run(self.scenarios["S13"], self.schema, self.scenarios["S13"].run(self.schema))
         self.assertEqual(s13["gate_hits"], {"G0": 1, "G1": 1, "G2": 1})
+        s19 = score_run(self.scenarios["S19"], self.schema, self.scenarios["S19"].run(self.schema))
+        self.assertEqual(s19["caught_by"], "post-commit")
+        self.assertFalse(s19["faithful"])
 
     def test_absent_and_default_values(self) -> None:
         base = default_running_config()
@@ -377,6 +525,16 @@ class TestLiveBackend(unittest.TestCase):
         self.assertEqual(rec["caught_by"], "human")
         self.assertTrue(rec["wrong_reached_human"])
         self.assertEqual(rec["prompt_tokens"], 1000)
+        self.assertEqual(len(rec["source_digest"]), 64)
+        self.assertEqual(len(rec["initial_prompt_sha256"]), 64)
+        self.assertEqual(len(rec["benchmark_signature"]), 64)
+        self.assertEqual(
+            rec["benchmark_signature"],
+            _benchmark_signature(
+                "fake/model", provider="openrouter", temperature=0.7,
+                reviewer="oracle", scripted=False, base_url=None,
+            ),
+        )
         self.assertNotIn("sk-or-test", json.dumps(rec))  # API key never stored
 
 

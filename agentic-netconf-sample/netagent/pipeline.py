@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Callable, List, Optional, Protocol
+from typing import Callable, Dict, List, Optional, Protocol
 
 from .client import ConfigSyntaxError, NetconfClient, RPCError, parse_config_payload
 from .datatree import Change, Tree, diff_trees, to_xml_string, tree_to_xml_string
@@ -135,16 +135,96 @@ class PipelineResult:
         }
 
 
+DEFAULT_CONDITION = "guarded-netconf-v1"
+
+
+@dataclass(frozen=True)
+class ConditionSpec:
+    """Controlled baseline / ablation configuration for pipeline comparisons."""
+
+    name: str
+    prompt_mode: str
+    max_attempts: int
+    enforce_human_gate: bool
+    use_confirmed_commit: bool
+    description: str
+
+
+CONDITIONS: Dict[str, ConditionSpec] = {
+    "guarded-netconf-v1": ConditionSpec(
+        name="guarded-netconf-v1",
+        prompt_mode="tree+yang",
+        max_attempts=3,
+        enforce_human_gate=True,
+        use_confirmed_commit=True,
+        description=(
+            "Full 5-stage pipeline: RFC 8340 tree + YANG source, K=3 VPP repair, "
+            "MEDIUM+ human gate, confirmed-commit timer, and <get> verification."
+        ),
+    ),
+    "tree-only": ConditionSpec(
+        name="tree-only",
+        prompt_mode="tree-only",
+        max_attempts=3,
+        enforce_human_gate=True,
+        use_confirmed_commit=True,
+        description=(
+            "RQ2 prompt ablation: RFC 8340 tree only (no raw YANG source) with full "
+            "deterministic and human guardrails."
+        ),
+    ),
+    "yang-only": ConditionSpec(
+        name="yang-only",
+        prompt_mode="yang-only",
+        max_attempts=3,
+        enforce_human_gate=True,
+        use_confirmed_commit=True,
+        description=(
+            "RQ2 prompt ablation: raw YANG source only (no RFC 8340 tree) with full "
+            "deterministic and human guardrails."
+        ),
+    ),
+    "unguarded-oneshot": ConditionSpec(
+        name="unguarded-oneshot",
+        prompt_mode="none",
+        max_attempts=1,
+        enforce_human_gate=False,
+        use_confirmed_commit=False,
+        description=(
+            "Unguarded baseline: running XML only (no YANG tree/source), single-turn "
+            "generation (K=1), no human diff gate, and direct <commit/> without "
+            "confirmed-commit rollback or <get> verification."
+        ),
+    ),
+}
+
+
+def resolve_condition(condition: str = DEFAULT_CONDITION) -> ConditionSpec:
+    if condition not in CONDITIONS:
+        raise ValueError(
+            f"unknown condition {condition!r}; choose from {', '.join(CONDITIONS)}"
+        )
+    return CONDITIONS[condition]
+
+
 def run_pipeline(
     device: NetconfDevice,
     llm: LLMBackend,
     intent: str,
     approval_callback: Optional[ApprovalCallback] = None,
-    approval_threshold: RiskLevel = RiskLevel.MEDIUM,
+    approval_threshold: Optional[RiskLevel] = RiskLevel.MEDIUM,
     max_attempts: int = 3,
     confirm_timeout: int = 60,
+    prompt_mode: str = "tree+yang",
+    use_confirmed_commit: bool = True,
 ) -> PipelineResult:
     """Execute the end-to-end change-management workflow on *device*."""
+    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+        raise ValueError("max_attempts must be a positive integer")
+    if isinstance(confirm_timeout, bool) or not isinstance(confirm_timeout, int) \
+            or not 0 < confirm_timeout < 2**32:
+        raise ValueError("confirm_timeout must be a positive uint32")
+
     schema = device.schema
     client = NetconfClient(device)
     steps: List[StepRecord] = []
@@ -153,18 +233,22 @@ def run_pipeline(
     # ------------------------------------------------------------------
     # Stage 1: Context Acquisition & Candidate Lock (DETERMINISTIC)
     # ------------------------------------------------------------------
-    client.lock("candidate")
-    running_before = client.get_config("running")
-    running_xml = tree_to_xml_string(schema, running_before, wrapper="data")
-    steps.append(
-        StepRecord(
-            stage="1. Context & Lock",
-            actor="DETERMINISTIC",
-            summary="Opened NETCONF session, locked <candidate>, fetched <running>.",
+    try:
+        client.lock("candidate")
+        running_before = client.get_config("running")
+        running_xml = tree_to_xml_string(schema, running_before, wrapper="data")
+        steps.append(
+            StepRecord(
+                stage="1. Context & Lock",
+                actor="DETERMINISTIC",
+                summary=f"Opened NETCONF session, locked <candidate>, fetched <running> (prompt={prompt_mode}).",
+            )
         )
-    )
+        messages = build_initial_messages(schema, intent, running_xml, prompt_mode=prompt_mode)
+    except Exception:
+        client.close()
+        raise
 
-    messages = build_initial_messages(schema, intent, running_xml)
     valid_proposal: Optional[Proposal] = None
     valid_config_xml: Optional[str] = None
     changes: List[Change] = []
@@ -402,7 +486,11 @@ def run_pipeline(
                 StepRecord(
                     stage="4. Policy Auto-Approval",
                     actor="DETERMINISTIC",
-                    summary=f"Change risk ({risk.level.name}) is below human-approval threshold ({approval_threshold.name}).",
+                    summary=(
+                        "Human approval gate disabled under baseline condition; proceeding without operator sign-off."
+                        if approval_threshold is None
+                        else f"Change risk ({risk.level.name}) is below human-approval threshold ({approval_threshold.name})."
+                    ),
                 )
             )
 
@@ -410,6 +498,34 @@ def run_pipeline(
         # Stage 5: Confirmed Commit, Post-Commit Verification & Finalization
         #          (DETERMINISTIC)
         # ------------------------------------------------------------------
+        if not use_confirmed_commit:
+            client.commit(confirmed=False)
+            steps.append(
+                StepRecord(
+                    stage="5. Direct Commit (Unguarded Baseline)",
+                    actor="DETERMINISTIC",
+                    summary=(
+                        "Issued direct <commit/> without confirmed-commit timer or "
+                        "post-commit <get> verification; unlocked <candidate>."
+                    ),
+                )
+            )
+            client.unlock("candidate")
+            client.close()
+            return PipelineResult(
+                intent=intent,
+                outcome=Outcome.COMMITTED,
+                attempts=attempts,
+                steps=steps,
+                changes=changes,
+                candidate=candidate_tree,
+                risk=risk,
+                human_approved=human_approved,
+                running_before=running_before,
+                running_after=device.running,
+                netconf_transcript=client.transcript,
+            )
+
         client.commit(confirmed=True, timeout=confirm_timeout)
         steps.append(
             StepRecord(
@@ -543,10 +659,8 @@ def run_pipeline(
         )
     except Exception:
         if not client.closed:
-            try:
-                client.discard_changes()
-                client.unlock("candidate")
-                client.close()
-            except Exception:
-                pass
+            # Closing the NETCONF session releases the lock, discards candidate
+            # changes, and rolls back any pending confirmed commit in one
+            # fail-safe operation even if one of the cleanup RPCs would fail.
+            client.close()
         raise
