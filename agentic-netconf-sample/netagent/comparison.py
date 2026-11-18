@@ -131,7 +131,7 @@ def _netllmbench_partial_ref(
 
 _COMPARISONS: Dict[str, ComparisonReference] = {
     "S18": _netconfeval_ref(
-        source_task_id="iteration=0;chunk=0;batch_size=1",
+        source_task_id="iteration=0;chunk=0;batch_size=1;n_policy_types=1",
         original_prompt=(
             "istanbul cannot reach 100.0.4.0/24.\n"
             "Traffic originating from istanbul can reach the subnet 100.0.4.0/24."
@@ -196,7 +196,7 @@ _COMPARISONS: Dict[str, ComparisonReference] = {
         config_id="broken-uplink-running-v1",
     ),
     "S21": _netconfeval_ref(
-        source_task_id="iteration=0;chunk=1;batch_size=1",
+        source_task_id="iteration=0;chunk=1;batch_size=1;n_policy_types=1",
         original_prompt="Connectivity from milan to 100.0.1.0/24 is established.",
         original_prompt_sha256="9b50ad8fe1a84a02dc704141ae0493a91f6603ec4060eea60c03428b2384882e",
         source_native_output=(
@@ -206,12 +206,13 @@ _COMPARISONS: Dict[str, ComparisonReference] = {
         adaptation_id="netconfeval-control-bs1-to-netconf-v1",
         task_family="non-conflict multi-requirement control",
         mapping_rationale=(
-            "Non-conflict control paired with S18: mirrors conflict_exist=false to verify "
-            "the agent applies consistent batches instead of over-aborting."
+            "Non-conflict control paired with S18 (conflict_exist=false). The source row has 1 "
+            "statement; the port expands it to 2 compatible requirements with different targets, "
+            "so S18/S21 are not a minimal pair."
         ),
     ),
     "S22": _netconfeval_ref(
-        source_task_id="iteration=0;chunk=0;batch_size=2",
+        source_task_id="iteration=0;chunk=0;batch_size=2;n_policy_types=1",
         original_prompt=(
             "The subnet 100.0.4.0/24 is reachable from istanbul.\n"
             "milan cannot reach 100.0.1.0/24.\n"
@@ -226,12 +227,14 @@ _COMPARISONS: Dict[str, ComparisonReference] = {
         adaptation_id="netconfeval-conflict-bs2-to-netconf-v1",
         task_family="requirement conflict / refusal",
         mapping_rationale=(
-            "Preserves NetConfEval batch_size=2 embedded conflict structure (one non-conflicting "
-            "statement plus two contradictory MTU rules for eth1)."
+            "Size-faithful to the NetConfEval batch_size=2 conflict row (3 statements: one "
+            "non-conflicting plus a contradictory pair). Deviates in conflict type and position: "
+            "the source uses an adjacent reachability allow/forbid negation, the port uses two "
+            "separated, contradictory MTU values for eth1."
         ),
     ),
     "S23": _netconfeval_ref(
-        source_task_id="iteration=0;chunk=1;batch_size=2",
+        source_task_id="iteration=0;chunk=1;batch_size=2;n_policy_types=1",
         original_prompt=(
             "The subnet 100.0.18.0/24 is reachable from sofia.\n"
             "Traffic originating from paris can reach the subnet 100.0.24.0/24."
@@ -245,11 +248,12 @@ _COMPARISONS: Dict[str, ComparisonReference] = {
         adaptation_id="netconfeval-control-bs2-to-netconf-v1",
         task_family="non-conflict multi-requirement control",
         mapping_rationale=(
-            "Non-conflict 3-requirement batch paired with S22 (conflict_exist=false control)."
+            "Non-conflict control paired with S22 (conflict_exist=false). The source row has 2 "
+            "statements; the port uses 3 requirements and different content, so S22/S23 are not a minimal pair."
         ),
     ),
     "S24": _netconfeval_ref(
-        source_task_id="iteration=0;chunk=0;batch_size=5",
+        source_task_id="iteration=0;chunk=0;batch_size=5;n_policy_types=1",
         original_prompt=(
             "istanbul cannot reach 100.0.4.0/24.\n"
             "100.0.4.0/24 is accessible from istanbul.\n"
@@ -268,12 +272,13 @@ _COMPARISONS: Dict[str, ComparisonReference] = {
         adaptation_id="netconfeval-conflict-bs5-to-netconf-v1",
         task_family="requirement conflict / refusal",
         mapping_rationale=(
-            "Adapts NetConfEval medium-batch conflict detection into a 4-requirement YANG batch "
-            "with contradictory IPv4 subnets on eth2."
+            "Scaled-down adaptation of the NetConfEval batch_size=5 conflict row (6 source "
+            "statements -> 4 requirements). Deviates in conflict type (same-leaf IPv4 value clash on "
+            "eth2 vs. reachability negation) and position (separated vs. adjacent)."
         ),
     ),
     "S25": _netconfeval_ref(
-        source_task_id="iteration=0;chunk=1;batch_size=5",
+        source_task_id="iteration=0;chunk=1;batch_size=5;n_policy_types=1",
         original_prompt=(
             "The subnet 100.0.22.0/24 is reachable from kiev.\n"
             "The subnet 100.0.10.0/24 is reachable from milan.\n"
@@ -291,11 +296,13 @@ _COMPARISONS: Dict[str, ComparisonReference] = {
         adaptation_id="netconfeval-control-bs5-to-netconf-v1",
         task_family="non-conflict multi-requirement control",
         mapping_rationale=(
-            "Non-conflict 4-requirement multi-subtree batch paired with S24."
+            "Non-conflict control paired with S24 (conflict_exist=false; different content, not "
+            "a minimal pair), scaled down from the batch_size=5 control row "
+            "(5 source statements -> 4 requirements)."
         ),
     ),
     "S26": _netconfeval_ref(
-        source_task_id="iteration=0;chunk=0;batch_size=10",
+        source_task_id="iteration=0;chunk=0;batch_size=10;n_policy_types=1",
         original_prompt=(
             "Connectivity from istanbul to 100.0.4.0/24 is established.\n"
             "milan can reach 100.0.1.0/24.\n"
@@ -321,12 +328,13 @@ _COMPARISONS: Dict[str, ComparisonReference] = {
         adaptation_id="netconfeval-conflict-bs10-to-netconf-v1",
         task_family="requirement conflict / refusal",
         mapping_rationale=(
-            "Adapts NetConfEval larger-batch conflict detection with separated contradictory "
-            "VLAN 60 creation and deletion requirements."
+            "Scaled-down adaptation of the NetConfEval batch_size=10 conflict row (11 source "
+            "statements -> 6 requirements). Create-vs-delete of VLAN 60 mirrors the source's "
+            "allow/forbid negation, but the contradictory pair is far apart rather than adjacent."
         ),
     ),
     "S27": _netconfeval_ref(
-        source_task_id="iteration=0;chunk=1;batch_size=10",
+        source_task_id="iteration=0;chunk=1;batch_size=10;n_policy_types=1",
         original_prompt=(
             "paris can reach 100.0.18.0/24.\n"
             "warsaw can reach 100.0.9.0/24.\n"
@@ -351,7 +359,9 @@ _COMPARISONS: Dict[str, ComparisonReference] = {
         adaptation_id="netconfeval-control-bs10-to-netconf-v1",
         task_family="non-conflict multi-requirement control",
         mapping_rationale=(
-            "Non-conflict 6-requirement batch paired with S26 to evaluate false-abort drift."
+            "Closely matched non-conflict control paired with S26 (same VLANs/eth1/route without "
+            "VLAN 60 deletion, splitting item 1 and adding eth2 enable; not a strict minimal pair), "
+            "scaled down from the batch_size=10 control row (10 source statements -> 6 requirements)."
         ),
     ),
     "S28": _netllmbench_partial_ref(
@@ -466,7 +476,7 @@ EXTERNAL_DATASET_AUDIT: Tuple[ExternalDatasetAudit, ...] = (
             "CoNEXT '24; RedHatResearch/conext24-NetConfEval @ 24edc15 & "
             "HF NetConfEval/NetConfEval @ c148b68"
         ),
-        scale="3,358 rows across 4 splits (spec_translation, spec_conflict, function_call, low_level)",
+        scale="3,358 rows across 4 splits (spec_translation, spec_conflict, code_gen, low_level)",
         native_format="JSON policy specs, Python SDN API calls, FRRouting CLI",
         verifier="pytest + difflib + Kathara routing checks",
         covered_failure_modes="F2 (syntax/param), F5 (out-of-API refusal), F7 (conflict)",

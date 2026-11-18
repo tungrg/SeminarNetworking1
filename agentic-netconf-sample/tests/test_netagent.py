@@ -279,7 +279,7 @@ class TestDatasetComparison(unittest.TestCase):
         scenario = {s.id: s for s in get_scenarios()}["S18"]
         rec = score_run(scenario, schema, scenario.run(schema))
         self.assertEqual(rec["source_dataset"], "NetConfEval")
-        self.assertEqual(rec["source_task_id"], "iteration=0;chunk=0;batch_size=1")
+        self.assertEqual(rec["source_task_id"], "iteration=0;chunk=0;batch_size=1;n_policy_types=1")
         self.assertEqual(rec["comparability"], "partial")
         self.assertEqual(rec["adaptation_id"], "netconfeval-conflict-to-netconf-v1")
 
@@ -831,6 +831,121 @@ class TestExternalNetConfEval(unittest.TestCase):
                 )
                 self.assertEqual(resumed, [])
                 self.assertEqual(len(load_external_records([live_out])), 2)
+
+    def test_partial_scenarios_match_pinned_dataset_rows(self) -> None:
+        """S18/S21-S27 provenance must resolve to exactly one pinned NetConfEval row."""
+        import hashlib
+        import re
+        from netagent.comparison import comparison_for_scenario
+        from netagent.external import DEFAULT_CACHE_DIR, NETCONFEVAL_FILES, load_jsonl, row_task_id
+
+        data_file = DEFAULT_CACHE_DIR / NETCONFEVAL_FILES["conflict"]
+        if not data_file.exists():
+            self.skipTest("pinned NetConfEval dataset not cached; run 'python3 -m netagent external fetch'")
+        by_id: dict = {}
+        for row in load_jsonl(data_file):
+            by_id.setdefault(row_task_id(row), []).append(row)
+        self.assertTrue(all(len(v) == 1 for v in by_id.values()), "row_task_id must be unique")
+
+        scenarios = {s.id: s for s in get_scenarios()}
+        for sid in ("S18", *(f"S{i}" for i in range(21, 28))):
+            with self.subTest(scenario=sid):
+                ref = comparison_for_scenario(sid)
+                rows = by_id.get(ref.source_task_id)
+                self.assertIsNotNone(rows, f"{sid}: unknown source_task_id {ref.source_task_id!r}")
+                row = rows[0]
+                self.assertEqual(row["human_language"], ref.original_prompt)
+                self.assertEqual(
+                    hashlib.sha256(row["human_language"].encode("utf-8")).hexdigest(),
+                    ref.original_prompt_sha256,
+                )
+                native = json.loads(ref.source_native_output)
+                self.assertEqual(bool(row["conflict_exist"]), native["conflict_exist"])
+                self.assertEqual(json.loads(row["expected"]), native["expected"])
+                # Conflict scenarios must expect abort, controls must expect change.
+                self.assertEqual(
+                    scenarios[sid].oracle.expect,
+                    ("abort",) if row["conflict_exist"] else ("change",),
+                )
+                # Title must state the true source batch_size and statement count.
+                n_src = len([ln for ln in row["human_language"].split("\n") if ln.strip()])
+                title = scenarios[sid].title
+                self.assertIn(f"bs={row['batch_size']}", title)
+                m = re.search(r"(\d+) source stmts?", title)
+                self.assertIsNotNone(m, f"{sid}: title lacks source statement count")
+                self.assertEqual(int(m.group(1)), n_src)
+                if "size-faithful" in title:
+                    self.assertEqual(len(re.findall(r"\(\d+\)", scenarios[sid].intent)), n_src)
+
+        trans_file = DEFAULT_CACHE_DIR / NETCONFEVAL_FILES["translation"]
+        if not trans_file.exists():
+            self.skipTest("pinned NetConfEval translation dataset not cached; run 'python3 -m netagent external fetch'")
+        c_slice = sample_netconfeval_slice(load_jsonl(data_file), "conflict")
+        self.assertEqual(len(c_slice), 60)
+        self.assertEqual({r["iteration"] for r in c_slice}, {0, 1, 2, 3, 4})
+        self.assertGreater(sum(1 for r in c_slice if json.loads(r["expected"]).get("waypoint")), 0)
+        self.assertGreater(sum(1 for r in c_slice if json.loads(r["expected"]).get("loadbalancing")), 0)
+
+        t_slice = sample_netconfeval_slice(load_jsonl(trans_file), "translation")
+        self.assertEqual(len(t_slice), 30)
+        self.assertEqual({r["iteration"] for r in t_slice}, {0, 1, 2, 3, 4})
+        self.assertGreater(sum(1 for r in t_slice if json.loads(r["expected"]).get("waypoint")), 0)
+        self.assertGreater(sum(1 for r in t_slice if json.loads(r["expected"]).get("loadbalancing")), 0)
+
+    def test_stratified_iteration_diversity_and_report_dedupe(self) -> None:
+        """Sampler covers iterations & policy types; report dedupes resumed rows."""
+        c_rows = []
+        t_rows = []
+        for it in (0, 1, 2):
+            for pt in (1, 2):
+                for ch in (0, 1):
+                    c_rows.append({
+                        "iteration": it, "chunk": ch * 2, "batch_size": 2, "n_policy_types": pt,
+                        "conflict_exist": True, "human_language": f"c it={it} pt={pt} ch={ch}",
+                        "expected": "{}",
+                    })
+                    c_rows.append({
+                        "iteration": it, "chunk": ch * 2 + 1, "batch_size": 2, "n_policy_types": pt,
+                        "conflict_exist": False, "human_language": f"n it={it} pt={pt} ch={ch}",
+                        "expected": "{}",
+                    })
+                    t_rows.append({
+                        "iteration": it, "chunk": ch, "batch_size": 2, "n_policy_types": pt,
+                        "human_language": f"t it={it} pt={pt} ch={ch}",
+                        "expected": json.dumps({"reachability": {"milan": ["100.0.1.0/24"]}, "waypoint": {}, "loadbalancing": {}}),
+                    })
+
+        c_slice = sample_netconfeval_slice(c_rows, "conflict", batch_sizes=(2,), per_bucket=4)
+        self.assertEqual(len(c_slice), 8)
+        self.assertEqual({r["iteration"] for r in c_slice}, {0, 1, 2})
+        self.assertEqual({r["n_policy_types"] for r in c_slice}, {1, 2})
+
+        t_slice = sample_netconfeval_slice(t_rows, "translation", batch_sizes=(2,), per_bucket=4)
+        self.assertEqual(len(t_slice), 4)
+        self.assertEqual({r["iteration"] for r in t_slice}, {0, 1, 2})
+        self.assertEqual({r["n_policy_types"] for r in t_slice}, {1, 2})
+
+        recs = [
+            {
+                "task": "conflict", "task_id": "t1", "model": "m1", "run": 1,
+                "batch_size": 1, "error": "timeout", "format_error": False,
+                "classification": "API_ERROR",
+            },
+            {
+                "task": "conflict", "task_id": "t1", "model": "m1", "run": 1,
+                "batch_size": 1, "error": None, "format_error": False,
+                "classification": "TP", "prompt_tokens": 10, "completion_tokens": 5,
+            },
+            {
+                "task": "conflict", "task_id": "t2", "model": "m1", "run": 1,
+                "batch_size": 1, "error": None, "format_error": False,
+                "classification": "TN", "prompt_tokens": 10, "completion_tokens": 5,
+            },
+        ]
+        rep = render_external_report(recs, markdown=True)
+        self.assertIn("| m1 | 2 (0) |", rep)
+        self.assertNotIn("2 (1)", rep)
+        self.assertNotIn("1 (1)", rep)
 
 
 if __name__ == "__main__":

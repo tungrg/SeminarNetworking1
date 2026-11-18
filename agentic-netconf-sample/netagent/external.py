@@ -213,11 +213,53 @@ def fetch_netconfeval(
     return fetched
 
 
+def _pick_stratified_rows(rows: Sequence[dict], limit: int) -> List[dict]:
+    """Deterministically round-robin across ``n_policy_types`` and ``iteration``."""
+    if not rows or limit <= 0:
+        return []
+
+    grouped: Dict[Tuple[int, int], List[dict]] = defaultdict(list)
+    for r in rows:
+        key = (int(r.get("n_policy_types", 1)), int(r.get("iteration", 0)))
+        grouped[key].append(r)
+    for bucket in grouped.values():
+        bucket.sort(key=lambda r: int(r.get("chunk", 0)))
+
+    ptypes = sorted({pt for pt, _ in grouped})
+    iters = sorted({it for _, it in grouped})
+    cursors: Dict[Tuple[int, int], int] = {k: 0 for k in grouped}
+
+    picked: List[dict] = []
+    pt_cursor = 0
+    iter_cursor = 0
+    while len(picked) < limit:
+        found = False
+        for pt_off in range(len(ptypes)):
+            pt_pos = (pt_cursor + pt_off) % len(ptypes)
+            pt = ptypes[pt_pos]
+            for it_off in range(len(iters)):
+                it_pos = (iter_cursor + it_off) % len(iters)
+                it = iters[it_pos]
+                bucket = grouped.get((pt, it))
+                if bucket is not None and cursors[(pt, it)] < len(bucket):
+                    picked.append(bucket[cursors[(pt, it)]])
+                    cursors[(pt, it)] += 1
+                    pt_cursor = (pt_pos + 1) % len(ptypes)
+                    iter_cursor = (it_pos + 1) % len(iters)
+                    found = True
+                    break
+            if found:
+                break
+        if not found:
+            break
+    return picked
+
+
 def sample_netconfeval_slice(
     rows: Sequence[dict],
     task: str,
     *,
-    batch_sizes: Sequence[int] = (1, 2, 5, 10),
+    batch_sizes: Sequence[int] = (1, 2, 3, 5, 10),
     per_bucket: int = 6,
 ) -> List[dict]:
     """Deterministically select a balanced, stratified slice of NetConfEval rows."""
@@ -226,49 +268,15 @@ def sample_netconfeval_slice(
     if per_bucket < 1:
         raise ValueError("per_bucket must be >= 1")
 
-    def sort_key(r: dict) -> Tuple[int, int, int]:
-        return (
-            int(r.get("iteration", 0)),
-            int(r.get("chunk", 0)),
-            int(r.get("n_policy_types", 1)),
-        )
-
-    ordered = sorted(rows, key=sort_key)
     selected: List[dict] = []
-
-    if task == "conflict":
-        for bs in batch_sizes:
-            bs_rows = [r for r in ordered if int(r.get("batch_size", -1)) == int(bs)]
-            pos = [r for r in bs_rows if bool(r.get("conflict_exist")) is True][:per_bucket]
-            neg = [r for r in bs_rows if bool(r.get("conflict_exist")) is False][:per_bucket]
-            for r in pos + neg:
-                item = dict(r)
-                item["task_id"] = row_task_id(r)
-                item["original_prompt_sha256"] = _sha256_text(str(r.get("human_language", "")))
-                selected.append(item)
-        return selected
-
-    # translation: stratify across available n_policy_types per batch_size
     for bs in batch_sizes:
-        bs_rows = [r for r in ordered if int(r.get("batch_size", -1)) == int(bs)]
-        by_ptype: Dict[int, List[dict]] = defaultdict(list)
-        for r in bs_rows:
-            by_ptype[int(r.get("n_policy_types", 1))].append(r)
-        ptypes = sorted(by_ptype)
-        idxs = {pt: 0 for pt in ptypes}
-        picked: List[dict] = []
-        while len(picked) < per_bucket and ptypes:
-            progressed = False
-            for pt in ptypes:
-                if len(picked) >= per_bucket:
-                    break
-                bucket = by_ptype[pt]
-                if idxs[pt] < len(bucket):
-                    picked.append(bucket[idxs[pt]])
-                    idxs[pt] += 1
-                    progressed = True
-            if not progressed:
-                break
+        bs_rows = [r for r in rows if int(r.get("batch_size", -1)) == int(bs)]
+        if task == "conflict":
+            pos_all = [r for r in bs_rows if bool(r.get("conflict_exist")) is True]
+            neg_all = [r for r in bs_rows if bool(r.get("conflict_exist")) is False]
+            picked = _pick_stratified_rows(pos_all, per_bucket) + _pick_stratified_rows(neg_all, per_bucket)
+        else:
+            picked = _pick_stratified_rows(bs_rows, per_bucket)
         for r in picked:
             item = dict(r)
             item["task_id"] = row_task_id(r)
@@ -652,7 +660,7 @@ def run_external_bench(
     models: Sequence[str],
     *,
     data_path: Optional[Path] = None,
-    batch_sizes: Sequence[int] = (1, 2, 5, 10),
+    batch_sizes: Sequence[int] = (1, 2, 3, 5, 10),
     per_bucket: int = 6,
     runs: int = 1,
     out_path: Path,
@@ -855,8 +863,31 @@ def _summarize_translation_group(recs: Sequence[dict]) -> List[str]:
     ]
 
 
+def _dedupe_external_records(records: Sequence[dict]) -> List[dict]:
+    """Deduplicate records by ``(model, task, task_id, run)``, preferring ``error is None``."""
+    out: List[dict] = []
+    seen: Dict[tuple, int] = {}
+    for rec in records:
+        tid = rec.get("task_id")
+        if tid is None:
+            out.append(rec)
+            continue
+        key = (rec.get("model"), rec.get("task"), tid, rec.get("run"))
+        if key not in seen:
+            seen[key] = len(out)
+            out.append(rec)
+        else:
+            prev_idx = seen[key]
+            prev = out[prev_idx]
+            if prev.get("error") is None and rec.get("error") is not None:
+                continue
+            out[prev_idx] = rec
+    return out
+
+
 def render_external_report(records: Sequence[dict], markdown: bool = False) -> str:
     """Render overall and per-``batch_size`` tables for native NetConfEval runs."""
+    records = _dedupe_external_records(records)
     h = "## " if markdown else ""
     parts: List[str] = []
 

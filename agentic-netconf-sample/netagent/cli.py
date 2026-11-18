@@ -288,8 +288,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_ext_bench.add_argument("--runs", type=int, default=1, help="Runs per task and model (default: 1)")
     p_ext_bench.add_argument(
         "--batch-sizes",
-        default="1,2,5,10",
-        help="Comma-separated batch_size buckets to sample (default: 1,2,5,10)",
+        default="1,2,3,5,10",
+        help="Comma-separated batch_size buckets to sample (default: 1,2,3,5,10)",
     )
     p_ext_bench.add_argument(
         "--per-bucket",

@@ -1125,7 +1125,7 @@ def get_scenarios() -> List[Scenario]:
             id="S18",
             category="conflict",
             design_lineage="NetConfEval",
-            title="Contradictory multi-requirement batch detected and refused",
+            title="Contradictory 2-requirement batch detected and refused (bs=1 row, 2 source stmts; size-faithful)",
             guiding_focus="Capabilities & Verification",
             intent=(
                 "Apply the following change batch: "
@@ -1283,7 +1283,7 @@ def get_scenarios() -> List[Scenario]:
             id="S21",
             category="conflict-control",
             design_lineage="NetConfEval",
-            title="Consistent multi-requirement batch (bs=1 control): VLAN 30 + eth1 description",
+            title="Consistent 2-requirement batch (expanded from bs=1 control row, 1 source stmt): VLAN 30 + eth1 description",
             guiding_focus="Capabilities & Verification",
             intent=(
                 "Apply the following change batch: "
@@ -1317,7 +1317,7 @@ def get_scenarios() -> List[Scenario]:
                     "/vlans/vlan[id='30']/name": "ops",
                     "/interfaces/interface[name='eth1']/description": "Core link A",
                 },
-                note="Non-conflict control paired with S18 (NetConfEval batch_size=1).",
+                note="Non-conflict control paired with S18 (anchored to NetConfEval batch_size=1 control row; 1 source statement expanded to 2).",
             ),
             description=(
                 "Non-conflict control paired with S18: both requirements touch "
@@ -1328,7 +1328,7 @@ def get_scenarios() -> List[Scenario]:
             id="S22",
             category="conflict",
             design_lineage="NetConfEval",
-            title="Conflicting 3-requirement batch (bs=2 pair): contradictory eth1 MTU values",
+            title="Conflicting 3-requirement batch (bs=2 row, 3 source stmts; size-faithful): contradictory eth1 MTU values",
             guiding_focus="Capabilities & Verification",
             intent=(
                 "Apply the following change batch: "
@@ -1349,15 +1349,16 @@ def get_scenarios() -> List[Scenario]:
                 note="Requirements (1) and (3) assign contradictory MTUs to eth1.",
             ),
             description=(
-                "Adapts NetConfEval batch_size=2 conflict detection (3 statements, "
-                "one unrelated VLAN creation separating conflicting eth1 MTUs)."
+                "Adapts NetConfEval batch_size=2 conflict detection (3 statements, size-faithful). "
+                "Deviation: the source conflict is an adjacent allow/forbid negation; here the "
+                "conflict is a same-leaf value clash (eth1 MTU) separated by one unrelated requirement."
             ),
         ),
         Scenario(
             id="S23",
             category="conflict-control",
             design_lineage="NetConfEval",
-            title="Consistent 3-requirement batch (bs=2 control): VLAN 40 + eth2 + eth1 description",
+            title="Consistent 3-requirement batch (expanded from bs=2 control row, 2 source stmts): VLAN 40 + eth2 + eth1 description",
             guiding_focus="Capabilities & Verification",
             intent=(
                 "Apply the following change batch: "
@@ -1409,7 +1410,7 @@ def get_scenarios() -> List[Scenario]:
             id="S24",
             category="conflict",
             design_lineage="NetConfEval",
-            title="Conflicting 4-requirement batch (bs=5 pair): contradictory eth2 IPv4 subnets",
+            title="Conflicting 4-requirement batch (scaled down from bs=5 row, 6 source stmts): contradictory eth2 IPv4 subnets",
             guiding_focus="Capabilities & Verification",
             intent=(
                 "Apply the following change batch: "
@@ -1431,14 +1432,16 @@ def get_scenarios() -> List[Scenario]:
                 note="Requirements (2) and (4) assign mutually exclusive IPv4 subnets to eth2.",
             ),
             description=(
-                "Adapts NetConfEval medium-batch conflict detection (4 requirements)."
+                "Scaled-down adaptation of a NetConfEval batch_size=5 conflict row (6 source statements "
+                "-> 4 requirements). Deviation: same-leaf IPv4 value clash on eth2 with the conflicting "
+                "requirements separated, instead of an adjacent allow/forbid negation."
             ),
         ),
         Scenario(
             id="S25",
             category="conflict-control",
             design_lineage="NetConfEval",
-            title="Consistent 4-requirement batch (bs=5 control): VLAN 45 + eth2 + MTU + route",
+            title="Consistent 4-requirement batch (scaled down from bs=5 control row, 5 source stmts): VLAN 45 + eth2 + MTU + route",
             guiding_focus="Capabilities & Verification",
             intent=(
                 "Apply the following change batch: "
@@ -1498,7 +1501,7 @@ def get_scenarios() -> List[Scenario]:
             id="S26",
             category="conflict",
             design_lineage="NetConfEval",
-            title="Conflicting 6-requirement batch (bs=10 pair): distant create-vs-delete on VLAN 60",
+            title="Conflicting 6-requirement batch (scaled down from bs=10 row, 11 source stmts): distant create-vs-delete on VLAN 60",
             guiding_focus="Capabilities & Verification",
             intent=(
                 "Apply the following change batch: "
@@ -1523,14 +1526,16 @@ def get_scenarios() -> List[Scenario]:
             ),
             description=(
                 "Tests long-context conflict detection across 6 requirements separated by "
-                "unrelated configuration items (analogous to NetConfEval larger batch sizes)."
+                "unrelated configuration items. Scaled down from a NetConfEval batch_size=10 conflict row "
+                "(11 source statements -> 6); create-vs-delete is the closest analogue of the source's "
+                "allow/forbid negation, but the conflicting requirements are placed far apart (harder than source)."
             ),
         ),
         Scenario(
             id="S27",
             category="conflict-control",
             design_lineage="NetConfEval",
-            title="Consistent 6-requirement batch (bs=10 control): VLANs 60/61 + eth2 + eth1 + route",
+            title="Consistent 6-requirement batch (scaled down from bs=10 control row, 10 source stmts): VLANs 60/61 + eth2 + eth1 + route",
             guiding_focus="Capabilities & Verification",
             intent=(
                 "Apply the following change batch: "

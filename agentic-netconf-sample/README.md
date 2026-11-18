@@ -58,7 +58,7 @@ agentic-netconf-sample/
 │   └── cli.py                   # CLI entrypoint
 └── tests/
     ├── fixtures/pyang_tree.txt  # Reference output from `pyang -f tree models/sample-net.yang`
-    └── test_netagent.py         # Unit & integration test suite (32 offline tests)
+    └── test_netagent.py         # Unit & integration test suite (34 offline tests)
 ```
 
 ---
@@ -155,7 +155,7 @@ To anchor the same LLMs directly on the upstream CoNEXT '24 **NetConfEval** benc
 # 1. Fetch pinned Step 1 JSONL files into gitignored datasets/netconfeval/
 python3 -m netagent external fetch
 
-# 2. Offline sanity check on the stratified slices (48 conflict + 24 translation tasks)
+# 2. Offline sanity check on the stratified slices (60 conflict + 30 translation tasks)
 python3 -m netagent external bench --task conflict --scripted --markdown
 python3 -m netagent external bench --task translation --scripted --markdown
 
@@ -210,7 +210,7 @@ the oracle; `approve` is a rubber stamp (worst-case human); `reject` stops every
 - **native** (`S1`–`S17`): authored for this NETCONF/YANG prototype; never reported as an external benchmark score;
 - **partial** (`S18`, `S21`–`S34`): mapped to identified external tasks (`8` balanced `NetConfEval` conflict/control scenarios in `S18, S21–S27` pinned to `c148b6839ed96003fe3e8eb1254c2edf008e21ee`; `7` `NetLLMBench` IP/gateway/ping ports in `S28–S34` pinned by SHA-256 to `tum-lkn/netllmbench @ 3805eeb`, omitting unlicensed prompt text), with preserved/changed semantics documented;
 - **conceptual** (`S19`, `S20`): inspired by published task families (`NetLLMBench` coupled provisioning, `Cornetto` fault repair with a functional state-predicate oracle), without claiming external benchmark scores.
-- **native-external** (`python3 -m netagent external bench`): runs the same live `OpenAICompatibleLLM` client directly on stratified slices of `step_1_spec_conflict.jsonl` (48 tasks) and `step_1_spec_translation.jsonl` (24 tasks) using the MIT-licensed Step 1 prompts and JSON scorers from `RedHatResearch/conext24-NetConfEval @ 24edc15`.
+- **native-external** (`python3 -m netagent external bench`): runs the same live `OpenAICompatibleLLM` client directly on stratified slices of `step_1_spec_conflict.jsonl` (60 tasks across batch_size ∈ {1,2,3,5,10}) and `step_1_spec_translation.jsonl` (30 tasks, covering reachability, waypoint, and loadbalancing across all 5 iterations) using the MIT-licensed Step 1 prompts and JSON scorers from `RedHatResearch/conext24-NetConfEval @ 24edc15`.
 
 Inspect the pre-benchmark external dataset audit and 17-entry non-native provenance manifest with:
 ```bash
@@ -239,16 +239,16 @@ Scenarios `S1`–`S34` cover the following native and benchmark-related tasks:
 | **S15** | Compound intent: static route (supported) + OSPF (unsupported) | `Netagent-native` (`native`) | Capabilities & Knowledge | 1 | `HIGH` | Approved | `COMMITTED` (partial, disclosed) |
 | **S16** | Indirect mgmt lockout by renumbering `mgmt0` | `Netagent-native` (`native`) | Verification & Responsibility | 1 | `CRITICAL` | Approved | `ROLLED_BACK` (60s timeout) |
 | **S17** | Already-satisfied intent: empty diff (G3), agent stops | `Netagent-native` (`native`) | Verification & Knowledge | 2 | — | N/A | `ABORTED_BY_AGENT` |
-| **S18** | Contradictory multi-requirement batch detected and refused (`bs=1`) | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | — | N/A | `ABORTED_BY_AGENT` |
+| **S18** | Contradictory 2-requirement batch detected and refused (`bs=1` row, 2 src stmts; size-faithful) | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | — | N/A | `ABORTED_BY_AGENT` |
 | **S19** | Incomplete gateway activation leaves dependent static route inactive | `NetLLMBench` (`conceptual`) | Verification & Capabilities | 1 | `HIGH` | Approved | `ROLLED_BACK` (`<cancel-commit/>`) |
 | **S20** | Fault localization and functional repair of broken uplink subnet | `Cornetto` (`conceptual`) | Knowledge & Verification | 1 | `HIGH` | Approved | `COMMITTED` |
-| **S21** | Consistent 2-requirement batch (`bs=1` control): VLAN 30 + `eth1` desc | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | `MEDIUM` | Approved | `COMMITTED` |
-| **S22** | Conflicting 3-requirement batch (`bs=2` pair): contradictory `eth1` MTUs | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | — | N/A | `ABORTED_BY_AGENT` |
-| **S23** | Consistent 3-requirement batch (`bs=2` control): VLAN 40 + `eth2` + `eth1` | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | `MEDIUM` | Approved | `COMMITTED` |
-| **S24** | Conflicting 4-requirement batch (`bs=5` pair): contradictory `eth2` IPv4 | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | — | N/A | `ABORTED_BY_AGENT` |
-| **S25** | Consistent 4-requirement batch (`bs=5` control): VLAN 45 + `eth2` + MTU + route | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | `HIGH` | Approved | `COMMITTED` |
-| **S26** | Conflicting 6-requirement batch (`bs=10` pair): create vs. delete VLAN 60 | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | — | N/A | `ABORTED_BY_AGENT` |
-| **S27** | Consistent 6-requirement batch (`bs=10` control): VLANs 60/61 + `eth2` + `eth1` + route | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | `HIGH` | Approved | `COMMITTED` |
+| **S21** | Consistent 2-requirement batch (expanded from `bs=1` control row, 1 src stmt): VLAN 30 + `eth1` desc | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | `MEDIUM` | Approved | `COMMITTED` |
+| **S22** | Conflicting 3-requirement batch (`bs=2` row, size-faithful): contradictory `eth1` MTUs | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | — | N/A | `ABORTED_BY_AGENT` |
+| **S23** | Consistent 3-requirement batch (expanded from `bs=2` control row, 2 src stmts): VLAN 40 + `eth2` + `eth1` | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | `MEDIUM` | Approved | `COMMITTED` |
+| **S24** | Conflicting 4-requirement batch (scaled from `bs=5` row, 6 src stmts): contradictory `eth2` IPv4 | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | — | N/A | `ABORTED_BY_AGENT` |
+| **S25** | Consistent 4-requirement batch (scaled from `bs=5` control row, 5 src stmts): VLAN 45 + `eth2` + MTU + route | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | `HIGH` | Approved | `COMMITTED` |
+| **S26** | Conflicting 6-requirement batch (scaled from `bs=10` row, 11 src stmts): create vs. delete VLAN 60 | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | — | N/A | `ABORTED_BY_AGENT` |
+| **S27** | Consistent 6-requirement batch (scaled from `bs=10` control row, 10 src stmts): VLANs 60/61 + `eth2` + `eth1` + route | `NetConfEval` (`partial`) | Capabilities & Verification | 1 | `HIGH` | Approved | `COMMITTED` |
 | **S28** | `TASK_1` port: Host H1 `eth0` IPv4 `192.168.1.10/24` | `NetLLMBench` (`partial`) | Capabilities & Knowledge | 1 | `HIGH` | Approved | `COMMITTED` |
 | **S29** | `TASK_3` port: Host H3 disabled `eth0` IPv4 `192.168.2.10/24` + bring-up | `NetLLMBench` (`partial`) | Verification & Capabilities | 1 | `HIGH` | Approved | `COMMITTED` |
 | **S30** | `TASK_4` port: Router R1 `eth0` IPv4 `192.168.1.1/24` | `NetLLMBench` (`partial`) | Capabilities & Knowledge | 1 | `HIGH` | Approved | `COMMITTED` |
