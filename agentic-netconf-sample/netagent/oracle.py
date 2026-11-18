@@ -21,10 +21,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence
 
 from .datatree import Change, Tree, diff_trees, format_path, iter_leaves
 from .yang.schema import Schema
+
+StatePredicate = Callable[[Schema, Tree, Tree], List[str]]
+"""Callable returning failure messages when a candidate violates functional invariants."""
 
 
 class _Absent:
@@ -54,6 +57,7 @@ class Oracle:
     expect: Sequence[str] = ("change",)          # subset of {"change", "abort"}
     required: Dict[str, object] = field(default_factory=dict)
     allowed: Sequence[str] = ()
+    predicate: Optional[StatePredicate] = None
     note: str = ""                               # why this is the reference answer
 
     def behaviour_ok(self, behaviour: str) -> bool:
@@ -79,6 +83,9 @@ class Oracle:
             got = values.get(path, _default_if_parent_exists(schema, values, path))
             if got != want:
                 missing.append(f"{path} = {got!r}, expected {want!r}")
+
+        if self.predicate is not None:
+            missing.extend(self.predicate(schema, before, candidate))
 
         side: List[str] = []
         for ch in diff_trees(schema, before, candidate):

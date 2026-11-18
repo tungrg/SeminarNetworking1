@@ -184,6 +184,39 @@ CONDITIONS: Dict[str, ConditionSpec] = {
             "deterministic and human guardrails."
         ),
     ),
+    "guarded-k1": ConditionSpec(
+        name="guarded-k1",
+        prompt_mode="tree+yang",
+        max_attempts=1,
+        enforce_human_gate=True,
+        use_confirmed_commit=True,
+        description=(
+            "Single-factor VPP ablation: tree+yang prompt, human gate, and confirmed "
+            "commit enabled, but Stage 2b repair budget capped at K=1 (no retries)."
+        ),
+    ),
+    "no-human-gate": ConditionSpec(
+        name="no-human-gate",
+        prompt_mode="tree+yang",
+        max_attempts=3,
+        enforce_human_gate=False,
+        use_confirmed_commit=True,
+        description=(
+            "Single-factor governance ablation: Stage 4 human approval gate disabled "
+            "(all valid candidates proceed directly to confirmed commit)."
+        ),
+    ),
+    "no-post-commit": ConditionSpec(
+        name="no-post-commit",
+        prompt_mode="tree+yang",
+        max_attempts=3,
+        enforce_human_gate=True,
+        use_confirmed_commit=False,
+        description=(
+            "Single-factor Stage 5 ablation: tree+yang, K=3 VPP repair, and human "
+            "gate enabled, but direct <commit/> without confirmed-commit or <get> checks."
+        ),
+    ),
     "unguarded-oneshot": ConditionSpec(
         name="unguarded-oneshot",
         prompt_mode="none",

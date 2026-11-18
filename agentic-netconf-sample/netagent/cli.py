@@ -176,7 +176,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--transcript", action="store_true", help="Show full NETCONF XML transcripts"
     )
 
-    p_one = sub.add_parser("scenario", help="Run a single scripted scenario by ID (S1..S20)")
+    p_one = sub.add_parser("scenario", help="Run a single scripted scenario by ID (S1..S34)")
     p_one.add_argument("id", help="Scenario ID, e.g. S1, S3, S5, S6")
     p_one.add_argument(
         "--transcript", action="store_true", help="Show full NETCONF XML transcript"
@@ -249,6 +249,70 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_rep.add_argument("files", nargs="+", help="JSONL files written by 'bench'")
     p_rep.add_argument("--markdown", action="store_true", help="Emit Markdown tables")
 
+    p_ext = sub.add_parser(
+        "external",
+        help="Fetch, evaluate, and report native NetConfEval Step 1 external benchmarks",
+    )
+    ext_sub = p_ext.add_subparsers(dest="ext_cmd", required=True)
+
+    p_ext_fetch = ext_sub.add_parser("fetch", help="Download pinned NetConfEval JSONL datasets")
+    p_ext_fetch.add_argument(
+        "--task",
+        choices=["conflict", "translation", "all"],
+        default="all",
+        help="Dataset split to download (default: all)",
+    )
+    p_ext_fetch.add_argument(
+        "--dir",
+        default=None,
+        help="Destination directory (default: datasets/netconfeval)",
+    )
+    p_ext_fetch.add_argument("--force", action="store_true", help="Re-download even if cached")
+
+    p_ext_bench = ext_sub.add_parser(
+        "bench",
+        help="Run native NetConfEval Step 1 evaluation over a stratified slice",
+    )
+    p_ext_bench.add_argument(
+        "--task",
+        choices=["conflict", "translation"],
+        required=True,
+        help="NetConfEval Step 1 task",
+    )
+    p_ext_bench.add_argument(
+        "--model",
+        action="append",
+        default=[],
+        help="Model to evaluate (repeatable)",
+    )
+    p_ext_bench.add_argument("--runs", type=int, default=1, help="Runs per task and model (default: 1)")
+    p_ext_bench.add_argument(
+        "--batch-sizes",
+        default="1,2,5,10",
+        help="Comma-separated batch_size buckets to sample (default: 1,2,5,10)",
+    )
+    p_ext_bench.add_argument(
+        "--per-bucket",
+        type=int,
+        default=6,
+        help="Tasks per (batch_size, label) bucket (default: 6)",
+    )
+    p_ext_bench.add_argument("--data", default=None, help="Override path to JSONL dataset file")
+    p_ext_bench.add_argument(
+        "--out",
+        default=None,
+        help="Output JSONL file (default: results/ext-<task>-<timestamp>.jsonl)",
+    )
+    p_ext_bench.add_argument("--resume", action="store_true", help="Skip completed records in --out")
+    p_ext_bench.add_argument("--scripted", action="store_true", help="Offline oracle dry run")
+    p_ext_bench.add_argument("--workers", type=int, default=4, help="Parallel runs (default: 4)")
+    p_ext_bench.add_argument("--markdown", action="store_true", help="Print report as Markdown")
+    _add_llm_args(p_ext_bench, default_temperature=0.0)
+
+    p_ext_rep = ext_sub.add_parser("report", help="Summarise external NetConfEval JSONL files")
+    p_ext_rep.add_argument("files", nargs="+", help="JSONL files written by 'external bench'")
+    p_ext_rep.add_argument("--markdown", action="store_true", help="Emit Markdown tables")
+
     args = parser.parse_args(argv)
     schema = load_schema(DEFAULT_MODEL)
 
@@ -283,6 +347,62 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         print(render_report(load_records([Path(f) for f in args.files]), markdown=args.markdown))
         return 0
+
+    if args.cmd == "external":
+        from .external import (
+            DEFAULT_CACHE_DIR,
+            fetch_netconfeval,
+            load_external_records,
+            render_external_report,
+            run_external_bench,
+        )
+
+        if args.ext_cmd == "fetch":
+            tasks = ("conflict", "translation") if args.task == "all" else (args.task,)
+            cache_dir = Path(args.dir) if args.dir else DEFAULT_CACHE_DIR
+            try:
+                manifest = fetch_netconfeval(cache_dir=cache_dir, tasks=tasks, force=args.force)
+            except (RuntimeError, ValueError) as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
+            print(json.dumps(manifest, indent=2))
+            return 0
+
+        if args.ext_cmd == "report":
+            recs = load_external_records([Path(f) for f in args.files])
+            print(render_external_report(recs, markdown=args.markdown))
+            return 0
+
+        if args.ext_cmd == "bench":
+            if not args.scripted and not args.model:
+                parser.error("external bench needs at least one --model (or --scripted)")
+            try:
+                bs_list = [int(x.strip()) for x in args.batch_sizes.split(",") if x.strip()]
+                if not bs_list:
+                    raise ValueError("--batch-sizes must contain at least one integer")
+                out = Path(args.out or f"results/ext-{args.task}-{datetime.now():%Y%m%d-%H%M%S}.jsonl")
+                run_external_bench(
+                    args.task,
+                    args.model,
+                    data_path=Path(args.data) if args.data else None,
+                    batch_sizes=bs_list,
+                    per_bucket=args.per_bucket,
+                    runs=args.runs,
+                    out_path=out,
+                    provider=args.provider,
+                    temperature=args.temperature,
+                    workers=args.workers,
+                    scripted=args.scripted,
+                    base_url=args.base_url,
+                    resume=args.resume,
+                    log=lambda m: print(m, file=sys.stderr, flush=True),
+                )
+            except (LLMError, ValueError, FileNotFoundError) as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
+            print(render_external_report(load_external_records([out]), markdown=args.markdown))
+            print(f"\nRaw records: {out}")
+            return 0
 
     if args.cmd == "bench":
         from .bench import load_records, render_report, run_bench

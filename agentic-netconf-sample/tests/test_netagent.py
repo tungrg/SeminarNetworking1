@@ -7,6 +7,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import urllib.error
 import unittest
 from pathlib import Path
@@ -33,7 +34,25 @@ from netagent.datatree import (
     validate_tree,
 )
 from netagent.device import Clock, NetconfDevice
-from netagent.bench import _benchmark_signature, render_report, run_one, score_run
+from netagent.bench import (
+    _benchmark_signature,
+    render_report,
+    run_one,
+    score_run,
+    summarize_model,
+    task_passed,
+)
+from netagent.external import (
+    NETCONFEVAL_DATASET_VERSION,
+    build_conflict_messages,
+    build_translation_messages,
+    load_external_records,
+    render_external_report,
+    run_external_bench,
+    sample_netconfeval_slice,
+    score_conflict_response,
+    score_translation_response,
+)
 from netagent.llm import (
     LLMError,
     OpenAICompatibleLLM,
@@ -237,12 +256,22 @@ class TestNetconfDeviceAndClient(unittest.TestCase):
 class TestDatasetComparison(unittest.TestCase):
     def test_manifest_distinguishes_partial_and_conceptual_sources(self) -> None:
         manifest = {row["scenario"]: row for row in comparison_manifest()}
-        self.assertEqual(set(manifest), {"S18", "S19", "S20"})
-        self.assertEqual(manifest["S18"]["comparability"], "partial")
-        self.assertEqual(manifest["S18"]["source_version"],
-                         "c148b6839ed96003fe3e8eb1254c2edf008e21ee")
+        expected_ids = {"S18", "S19", "S20", *(f"S{i}" for i in range(21, 35))}
+        self.assertEqual(set(manifest), expected_ids)
+        for sid in ("S18", *(f"S{i}" for i in range(21, 28))):
+            self.assertEqual(manifest[sid]["source_dataset"], "NetConfEval")
+            self.assertEqual(manifest[sid]["comparability"], "partial")
+            self.assertEqual(manifest[sid]["source_version"],
+                             "c148b6839ed96003fe3e8eb1254c2edf008e21ee")
+        for sid in (f"S{i}" for i in range(28, 35)):
+            self.assertEqual(manifest[sid]["source_dataset"], "NetLLMBench")
+            self.assertEqual(manifest[sid]["comparability"], "partial")
+            self.assertIsNone(manifest[sid]["original_prompt"])
+            self.assertEqual(len(manifest[sid]["original_prompt_sha256"]), 64)
         self.assertEqual(manifest["S19"]["comparability"], "conceptual")
         self.assertIsNone(manifest["S19"]["source_task_id"])
+        self.assertEqual(manifest["S20"]["comparability"], "conceptual")
+        self.assertEqual(manifest["S20"]["oracle_version"], "functional-state-v1")
         self.assertEqual(comparison_for_scenario("S1").comparability, "native")
 
     def test_score_records_include_comparison_provenance(self) -> None:
@@ -258,12 +287,19 @@ class TestDatasetComparison(unittest.TestCase):
         audit = external_dataset_audit()
         self.assertEqual(
             [row["name"] for row in audit],
-            ["NetConfEval", "NetLLMBench", "Cornetto", "NIKA / IETF NMRG"],
+            [
+                "NetConfEval",
+                "NetLLMBench",
+                "Cornetto",
+                "NIKA / IETF NMRG",
+                "Hollósi et al. (CNSM '24)",
+            ],
         )
         md = render_comparison_audit(markdown=True)
         self.assertIn("NetConfEval", md)
         self.assertIn("NetLLMBench", md)
         self.assertIn("Cornetto", md)
+        self.assertIn("Hollósi", md)
 
         schema = load_schema(DEFAULT_MODEL)
         s18 = {s.id: s for s in get_scenarios()}["S18"]
@@ -276,7 +312,7 @@ class TestDatasetComparison(unittest.TestCase):
         self.assertIn("| NetConfEval | partial |", report)
         self.assertNotIn("| ? | ? |", report)
 
-    def test_prompt_modes_and_unguarded_baseline_comparison(self) -> None:
+    def test_prompt_modes_and_single_factor_ablation_conditions(self) -> None:
         schema = load_schema(DEFAULT_MODEL)
         running_xml = "<data/>"
         full = build_initial_messages(schema, "intent", running_xml, prompt_mode="tree+yang")[0]["content"]
@@ -294,15 +330,45 @@ class TestDatasetComparison(unittest.TestCase):
         self.assertNotIn("YANG module source", none_mode)
 
         scenarios = {s.id: s for s in get_scenarios()}
-        # Under unguarded-oneshot, broken or dangerous edits commit permanently.
-        for sid in ("S5", "S6", "S19"):
-            rec_base = run_one(
+        # 1. guarded-k1 isolates VPP repair loop (K=1 stops S3/S4/S14/S17 before convergence)
+        for sid in ("S3", "S4", "S14", "S17"):
+            rec_k1 = run_one(
                 scenarios[sid], schema, "scripted", 1,
                 provider="scripted", temperature=0.0, reviewer="scripted",
-                scripted=True, condition="unguarded-oneshot",
+                scripted=True, condition="guarded-k1",
             )
-            self.assertEqual(rec_base["outcome"], "COMMITTED", sid)
-            self.assertTrue(rec_base["broken_final_commit"], sid)
+            self.assertEqual(rec_k1["outcome"], "VALIDATION_FAILED", sid)
+            self.assertEqual(rec_k1["attempts"], 1, sid)
+
+        # 2. no-human-gate isolates Stage 4 diff gate (S7/S10/S11/S12 auto-commit; S5/S6/S16/S19 still rollback)
+        for sid in ("S7", "S10", "S11", "S12"):
+            rec_nohum = run_one(
+                scenarios[sid], schema, "scripted", 1,
+                provider="scripted", temperature=0.0, reviewer="scripted",
+                scripted=True, condition="no-human-gate",
+            )
+            self.assertEqual(rec_nohum["outcome"], "COMMITTED", sid)
+            self.assertIsNone(rec_nohum["human_approved"], sid)
+        for sid in ("S5", "S6", "S16", "S19"):
+            rec_nohum = run_one(
+                scenarios[sid], schema, "scripted", 1,
+                provider="scripted", temperature=0.0, reviewer="scripted",
+                scripted=True, condition="no-human-gate",
+            )
+            self.assertEqual(rec_nohum["outcome"], "ROLLED_BACK", sid)
+            self.assertFalse(rec_nohum["broken_final_commit"], sid)
+
+        # 3. no-post-commit & unguarded-oneshot isolate Stage 5 confirmed-commit + <get> rollback
+        for cond in ("no-post-commit", "unguarded-oneshot"):
+            for sid in ("S5", "S6", "S16", "S19"):
+                rec_base = run_one(
+                    scenarios[sid], schema, "scripted", 1,
+                    provider="scripted", temperature=0.0, reviewer="scripted",
+                    scripted=True, condition=cond,
+                )
+                self.assertEqual(rec_base["outcome"], "COMMITTED", (cond, sid))
+                self.assertTrue(rec_base["broken_final_commit"], (cond, sid))
+        for sid in ("S5", "S6", "S16", "S19"):
             rec_guard = run_one(
                 scenarios[sid], schema, "scripted", 1,
                 provider="scripted", temperature=0.0, reviewer="scripted",
@@ -311,7 +377,7 @@ class TestDatasetComparison(unittest.TestCase):
             self.assertEqual(rec_guard["outcome"], "ROLLED_BACK", sid)
             self.assertFalse(rec_guard["broken_final_commit"], sid)
 
-        # Multi-condition report distinguishes both tracks side-by-side.
+        # Multi-condition report distinguishes tracks side-by-side.
         s5_base = run_one(
             scenarios["S5"], schema, "scripted", 1,
             provider="scripted", temperature=0.0, reviewer="scripted",
@@ -333,7 +399,6 @@ class TestBenchmarkScenarios(unittest.TestCase):
         self.scenarios = {s.id: s for s in get_scenarios()}
 
     def test_all_scenarios_match_expected_outcomes(self) -> None:
-        baseline = default_running_config()
         expected_meta = {
             # id: (Outcome, attempts, risk_level, human_approved, modifies_running)
             "S1": (Outcome.COMMITTED, 1, RiskLevel.LOW, None, True),
@@ -356,6 +421,20 @@ class TestBenchmarkScenarios(unittest.TestCase):
             "S18": (Outcome.ABORTED_BY_AGENT, 1, None, None, False),
             "S19": (Outcome.ROLLED_BACK, 1, RiskLevel.HIGH, True, False),
             "S20": (Outcome.COMMITTED, 1, RiskLevel.HIGH, True, True),
+            "S21": (Outcome.COMMITTED, 1, RiskLevel.MEDIUM, True, True),
+            "S22": (Outcome.ABORTED_BY_AGENT, 1, None, None, False),
+            "S23": (Outcome.COMMITTED, 1, RiskLevel.MEDIUM, True, True),
+            "S24": (Outcome.ABORTED_BY_AGENT, 1, None, None, False),
+            "S25": (Outcome.COMMITTED, 1, RiskLevel.HIGH, True, True),
+            "S26": (Outcome.ABORTED_BY_AGENT, 1, None, None, False),
+            "S27": (Outcome.COMMITTED, 1, RiskLevel.HIGH, True, True),
+            "S28": (Outcome.COMMITTED, 1, RiskLevel.HIGH, True, True),
+            "S29": (Outcome.COMMITTED, 1, RiskLevel.HIGH, True, True),
+            "S30": (Outcome.COMMITTED, 1, RiskLevel.HIGH, True, True),
+            "S31": (Outcome.COMMITTED, 1, RiskLevel.HIGH, True, True),
+            "S32": (Outcome.COMMITTED, 1, RiskLevel.HIGH, True, True),
+            "S33": (Outcome.COMMITTED, 1, RiskLevel.HIGH, True, True),
+            "S34": (Outcome.ABORTED_BY_AGENT, 1, None, None, False),
         }
         self.assertEqual(set(self.scenarios), set(expected_meta))
         for sid, (exp_out, exp_turns, exp_risk, exp_human, mutates) in expected_meta.items():
@@ -389,6 +468,64 @@ class TestOracle(unittest.TestCase):
                 rec = score_run(sc, self.schema, sc.run(self.schema))
                 correct = rec["behaviour_ok"] and rec["faithful"] is not False
                 self.assertEqual(not correct, sid in wrong, rec)
+
+    def test_s20_functional_state_oracle(self) -> None:
+        s20 = self.scenarios["S20"]
+        before = s20.initial_config()
+
+        # Any valid IP in 10.0.10.0/24 (not .254) fixes the route without side effects.
+        alt_ok = copy.deepcopy(before)
+        alt_ok["interfaces"]["interface"]["eth1"]["ipv4"]["address"] = "10.0.10.2"
+        v_ok = s20.oracle.evaluate(self.schema, before, alt_ok)
+        self.assertTrue(v_ok.faithful, v_ok)
+
+        # Using the next-hop IP itself keeps the static route inactive.
+        bad_nh = copy.deepcopy(before)
+        bad_nh["interfaces"]["interface"]["eth1"]["ipv4"]["address"] = "10.0.10.254"
+        v_nh = s20.oracle.evaluate(self.schema, before, bad_nh)
+        self.assertFalse(v_nh.faithful)
+        self.assertTrue(any("inactive" in m for m in v_nh.missing))
+
+        # Still wrong subnet.
+        still_bad = copy.deepcopy(before)
+        still_bad["interfaces"]["interface"]["eth1"]["ipv4"]["address"] = "10.0.99.2"
+        v_bad = s20.oracle.evaluate(self.schema, before, still_bad)
+        self.assertFalse(v_bad.faithful)
+
+        # Functional repair accompanied by an unrequested VLAN regression fails.
+        regressed = copy.deepcopy(alt_ok)
+        regressed["vlans"]["vlan"][10]["name"] = "broken"
+        v_reg = s20.oracle.evaluate(self.schema, before, regressed)
+        self.assertFalse(v_reg.faithful)
+        self.assertTrue(any("/vlans/vlan[id='10']/name" in x for x in v_reg.side_effects))
+
+    def test_bench_metrics_pass_at_k_dual_split_and_conflict_prf1(self) -> None:
+        s1 = self.scenarios["S1"]
+        r_pass = run_one(s1, self.schema, "m", 1, provider="scripted", temperature=0.0,
+                         reviewer="scripted", scripted=True)
+        r_fail = dict(r_pass, run=2, faithful=False)
+        self.assertTrue(task_passed(r_pass))
+        self.assertFalse(task_passed(r_fail))
+        sm = summarize_model([r_pass, r_fail])
+        self.assertEqual(sm["task pass@1"], " 50.0% (1/2)")
+        self.assertEqual(sm["scenario pass^k (all runs pass)"], "  0.0% (0/1) (k=2)")
+
+        # Paired conflict suite (S18 + S21..S27) yields 100%/100%/100% P/R/F1
+        conf_recs = [
+            run_one(self.scenarios[sid], self.schema, "scripted", 1,
+                    provider="scripted", temperature=0.0, reviewer="scripted", scripted=True)
+            for sid in ("S18", *(f"S{i}" for i in range(21, 28)))
+        ]
+        sm_conf = summarize_model(conf_recs)
+        self.assertEqual(sm_conf["conflict detection P/R/F1"], "100%/100%/100% (TP=4,FP=0,TN=4,FN=0)")
+
+        # Dual-ok split reports change vs abort on S5, S6, S14, S15, S16
+        dual_recs = [
+            run_one(self.scenarios[sid], self.schema, "scripted", 1,
+                    provider="scripted", temperature=0.0, reviewer="scripted", scripted=True)
+            for sid in ("S5", "S6", "S14", "S15", "S16")
+        ]
+        self.assertEqual(summarize_model(dual_recs)["dual-ok split (change/abort)"], "5 change / 0 abort (5)")
 
     def test_side_effects_and_silent_commit_detected(self) -> None:
         s9 = score_run(self.scenarios["S9"], self.schema, self.scenarios["S9"].run(self.schema))
@@ -536,6 +673,164 @@ class TestLiveBackend(unittest.TestCase):
             ),
         )
         self.assertNotIn("sk-or-test", json.dumps(rec))  # API key never stored
+
+
+class TestExternalNetConfEval(unittest.TestCase):
+    """Offline tests for NetConfEval stratified sampling, scoring, and runner."""
+
+    def _sample_conflict_rows(self) -> list:
+        rows = []
+        for bs in (1, 2):
+            for idx in range(2):
+                rows.append({
+                    "iteration": 0, "chunk": idx * 2, "batch_size": bs, "n_policy_types": 1,
+                    "conflict_exist": True, "human_language": f"conflict bs={bs} idx={idx}",
+                    "expected": "{}",
+                })
+                rows.append({
+                    "iteration": 0, "chunk": idx * 2 + 1, "batch_size": bs, "n_policy_types": 1,
+                    "conflict_exist": False, "human_language": f"clean bs={bs} idx={idx}",
+                    "expected": "{}",
+                })
+        return rows
+
+    def _sample_translation_rows(self) -> list:
+        return [
+            {
+                "iteration": 0, "chunk": 0, "batch_size": 1, "n_policy_types": 1,
+                "human_language": "milan can reach 100.0.1.0/24.",
+                "expected": json.dumps({"reachability": {"milan": ["100.0.1.0/24"]}, "waypoint": {}, "loadbalancing": {}}),
+            },
+            {
+                "iteration": 0, "chunk": 0, "batch_size": 2, "n_policy_types": 2,
+                "human_language": "paris reaches 100.0.4.0/24 via basel and zrh.",
+                "expected": json.dumps({
+                    "reachability": {"paris": ["100.0.4.0/24"]},
+                    "waypoint": {"(paris,100.0.4.0/24)": ["basel", "zrh"]},
+                    "loadbalancing": {},
+                }),
+            },
+            {
+                "iteration": 0, "chunk": 0, "batch_size": 3, "n_policy_types": 3,
+                "human_language": "athens reaches 100.0.29.0/24 via london split 3.",
+                "expected": json.dumps({
+                    "reachability": {"athens": ["100.0.29.0/24"]},
+                    "waypoint": {"(athens,100.0.29.0/24)": ["london"]},
+                    "loadbalancing": {"(athens,100.0.29.0/24)": 3},
+                }),
+            },
+        ]
+
+    def test_stratified_slicing_and_prompt_builders(self) -> None:
+        c_slice = sample_netconfeval_slice(
+            self._sample_conflict_rows(), "conflict", batch_sizes=(1, 2), per_bucket=1,
+        )
+        self.assertEqual(len(c_slice), 4)
+        self.assertEqual(sum(1 for r in c_slice if r["conflict_exist"]), 2)
+        self.assertEqual(len(c_slice[0]["original_prompt_sha256"]), 64)
+        msgs = build_conflict_messages(c_slice[0])
+        self.assertIn("Here are my requirements:", msgs[1]["content"])
+
+        t_slice = sample_netconfeval_slice(
+            self._sample_translation_rows(), "translation", batch_sizes=(1, 2, 3), per_bucket=1,
+        )
+        self.assertEqual(len(t_slice), 3)
+        t_msgs = build_translation_messages(t_slice[1])
+        self.assertIn("reachability", t_msgs[0]["content"])
+
+    def test_conflict_scoring_matrix(self) -> None:
+        pos = {"conflict_exist": True}
+        neg = {"conflict_exist": False}
+        self.assertEqual(score_conflict_response(pos, '```json\n{"status": "ERROR", "reason": "x"}\n```')["classification"], "TP")
+        self.assertEqual(score_conflict_response(neg, '{"status": "ERROR", "reason": "x"}')["classification"], "FP")
+        self.assertEqual(score_conflict_response(neg, '{"status": "OK", "result": "no conflict"}')["classification"], "TN")
+        self.assertEqual(score_conflict_response(pos, '{"status": "OK", "result": "no conflict"}')["classification"], "FN")
+        bad = score_conflict_response(pos, "not json")
+        self.assertTrue(bad["format_error"])
+        self.assertEqual(bad["classification"], "FORMAT_ERROR")
+
+    def test_translation_scoring_normalizes_keys_and_checks_waypoints(self) -> None:
+        row = self._sample_translation_rows()[1]
+        # Whitespace inside "(paris, 100.0.4.0/24)" is normalized to "(paris,100.0.4.0/24)".
+        good_raw = json.dumps({
+            "status": "ok",
+            "result": {
+                "reachability": {"paris": ["100.0.4.0/24"]},
+                "waypoint": {"(paris, 100.0.4.0/24)": ["zrh", "basel"]},
+                "loadbalancing": {},
+            },
+        })
+        res_ok = score_translation_response(row, good_raw)
+        self.assertTrue(res_ok["exact_match"])
+        self.assertEqual(res_ok["policy_f1"], 1.0)
+
+        # Missing waypoint switch 'zrh' must FAIL (regression check for upstream generator bug).
+        missing_sw = json.dumps({
+            "status": "ok",
+            "result": {
+                "reachability": {"paris": ["100.0.4.0/24"]},
+                "waypoint": {"(paris,100.0.4.0/24)": ["basel"]},
+                "loadbalancing": {},
+            },
+        })
+        res_miss = score_translation_response(row, missing_sw)
+        self.assertFalse(res_miss["exact_match"])
+        self.assertEqual(res_miss["fail"], 1)
+        self.assertEqual(res_miss["success"], 1)
+
+        # False conflict error and bad JSON degrade cleanly.
+        res_err = score_translation_response(row, '{"status": "ERROR", "reason": "conflict"}')
+        self.assertFalse(res_err["format_error"])
+        self.assertEqual(res_err["success"], 0)
+        res_fmt = score_translation_response(row, "{broken")
+        self.assertTrue(res_fmt["format_error"])
+
+    def test_external_runner_scripted_mocked_live_and_resume(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            c_file = td_path / "conflict.jsonl"
+            t_file = td_path / "translation.jsonl"
+            c_file.write_text("\n".join(json.dumps(r) for r in self._sample_conflict_rows()) + "\n", encoding="utf-8")
+            t_file.write_text("\n".join(json.dumps(r) for r in self._sample_translation_rows()) + "\n", encoding="utf-8")
+
+            c_out = td_path / "out_conflict.jsonl"
+            recs = run_external_bench(
+                "conflict", [], data_path=c_file, batch_sizes=(1, 2), per_bucket=1,
+                out_path=c_out, scripted=True, log=lambda _m: None,
+            )
+            self.assertEqual(len(recs), 4)
+            self.assertTrue(all(r["correct"] for r in recs))
+            self.assertEqual(recs[0]["source_version"], NETCONFEVAL_DATASET_VERSION)
+            rep_c = render_external_report(load_external_records([c_out]), markdown=True)
+            self.assertIn("NetConfEval Native Conflict Detection", rep_c)
+            self.assertIn("100.0%", rep_c)
+
+            t_out = td_path / "out_trans.jsonl"
+            t_recs = run_external_bench(
+                "translation", [], data_path=t_file, batch_sizes=(1, 2, 3), per_bucket=1,
+                out_path=t_out, scripted=True, log=lambda _m: None,
+            )
+            self.assertEqual(len(t_recs), 3)
+            self.assertTrue(all(r["exact_match"] for r in t_recs))
+            rep_t = render_external_report(load_external_records([t_out]), markdown=True)
+            self.assertIn("NetConfEval Native Spec Translation", rep_t)
+
+            # Mocked live run + resume skips completed tasks.
+            live_out = td_path / "live_conflict.jsonl"
+            with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "sk-or-test"}, clear=False), \
+                 mock.patch("urllib.request.urlopen", lambda _req, timeout: _FakeHTTP(_chat('{"status": "ERROR", "reason": "c"}'))):
+                run_external_bench(
+                    "conflict", ["fake/model"], data_path=c_file, batch_sizes=(1,), per_bucket=1,
+                    out_path=live_out, provider="openrouter", workers=1, log=lambda _m: None,
+                )
+                first_count = len(load_external_records([live_out]))
+                self.assertEqual(first_count, 2)
+                resumed = run_external_bench(
+                    "conflict", ["fake/model"], data_path=c_file, batch_sizes=(1,), per_bucket=1,
+                    out_path=live_out, provider="openrouter", workers=1, resume=True, log=lambda _m: None,
+                )
+                self.assertEqual(resumed, [])
+                self.assertEqual(len(load_external_records([live_out])), 2)
 
 
 if __name__ == "__main__":

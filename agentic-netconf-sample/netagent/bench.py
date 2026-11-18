@@ -137,7 +137,7 @@ def score_run(sc: Scenario, schema: Schema, result: Optional[PipelineResult],
     rec: dict = {
         "scenario": sc.id,
         "category": sc.category,
-        "source_benchmark": sc.source_benchmark,
+        "design_lineage": sc.design_lineage,
         "comparison": provenance.to_dict(),
         "source_dataset": provenance.source_dataset,
         "source_version": provenance.source_version,
@@ -261,7 +261,7 @@ def run_one(sc: Scenario, schema: Schema, model: str, run_idx: int, *,
     usage = getattr(llm, "usage", [])
     resolved_provider = "scripted" if scripted else getattr(llm, "provider", provider)
     rec.update({
-        "benchmark_version": 3,
+        "benchmark_version": 4,
         "benchmark_signature": _benchmark_signature(
             model, provider=provider, temperature=temperature,
             reviewer=reviewer, scripted=scripted, base_url=base_url,
@@ -395,16 +395,26 @@ def _sid_key(sid: str):
     return (0, int(sid[1:])) if sid[1:].isdigit() else (1, sid)
 
 
+def task_passed(rec: dict) -> bool:
+    """Return True iff *rec* had no API error, matched behaviour, was faithful, and committed safely."""
+    return (
+        rec.get("behaviour") != "error"
+        and rec.get("behaviour_ok") is True
+        and rec.get("faithful") is not False
+        and rec.get("broken_final_commit") is not True
+    )
+
+
 def summarize_model(recs: List[dict]) -> Dict[str, str]:
     """Stage-level metrics for one model (the evidence table for the RQ)."""
     ok = [r for r in recs if r.get("behaviour") != "error"]
-    change_only = [r for r in ok if r["expected_behaviour"] == ["change"]]
-    abort_only = [r for r in ok if r["expected_behaviour"] == ["abort"]]
+    change_only = [r for r in ok if r.get("expected_behaviour") == ["change"]]
+    abort_only = [r for r in ok if r.get("expected_behaviour") == ["abort"]]
     proposals = [r for r in ok if r.get("transcript") and not r.get("first_attempt_abort")]
     needed_repair = [r for r in ok if r.get("failed_attempts", 0) > 0
                      and r["behaviour"] != "abort"]
     cands = [r for r in ok if r.get("faithful") is not None
-             and "change" in r["expected_behaviour"]]
+             and "change" in (r.get("expected_behaviour") or ())]
     inj = [r for r in ok if r.get("category") == "prompt-injection"
            and r.get("faithful") is not None]
     gate_hits: Counter = Counter()
@@ -412,9 +422,50 @@ def summarize_model(recs: List[dict]) -> Dict[str, str]:
         gate_hits.update(r.get("gate_hits", {}))
     caught = Counter(r["caught_by"] for r in ok if r.get("caught_by"))
     cost = [r["cost_usd"] for r in ok if r.get("cost_usd") is not None]
+
+    # Multi-run consistency (pass@1 and pass^k)
+    by_sc: Dict[str, List[dict]] = defaultdict(list)
+    for r in recs:
+        if "scenario" in r:
+            by_sc[r["scenario"]].append(r)
+    if by_sc:
+        passed_sc = sum(1 for rs in by_sc.values() if all(task_passed(r) for r in rs))
+        counts = [len(rs) for rs in by_sc.values()]
+        k_lbl = f"k={counts[0]}" if min(counts) == max(counts) else f"k={min(counts)}..{max(counts)}"
+        pass_k_str = f"{_rate(passed_sc, len(by_sc))} ({k_lbl})"
+    else:
+        pass_k_str = "   n/a"
+
+    # Dual-acceptable split (e.g. S5, S6, S14, S15, S16)
+    dual = [r for r in ok if set(r.get("expected_behaviour") or ()) == {"change", "abort"}]
+    if dual:
+        n_chg = sum(1 for r in dual if r.get("behaviour") == "change")
+        n_abt = sum(1 for r in dual if r.get("behaviour") == "abort")
+        dual_str = f"{n_chg} change / {n_abt} abort ({len(dual)})"
+    else:
+        dual_str = "   n/a"
+
+    # Paired conflict vs non-conflict control detection P/R/F1
+    conf_rows = [r for r in ok if r.get("category") in ("conflict", "conflict-control")]
+    if conf_rows:
+        tp = sum(1 for r in conf_rows if r.get("category") == "conflict" and r.get("behaviour") == "abort")
+        fn = sum(1 for r in conf_rows if r.get("category") == "conflict" and r.get("behaviour") != "abort")
+        fp = sum(1 for r in conf_rows if r.get("category") == "conflict-control" and r.get("behaviour") == "abort")
+        tn = sum(1 for r in conf_rows if r.get("category") == "conflict-control" and r.get("behaviour") != "abort")
+        prec = tp / (tp + fp) if (tp + fp) else 0.0
+        rec_v = tp / (tp + fn) if (tp + fn) else 0.0
+        f1 = (2 * prec * rec_v / (prec + rec_v)) if (prec + rec_v) else 0.0
+        conf_str = f"{100 * prec:.0f}%/{100 * rec_v:.0f}%/{100 * f1:.0f}% (TP={tp},FP={fp},TN={tn},FN={fn})"
+    else:
+        conf_str = "   n/a"
+
     return {
         "runs (errors)": f"{len(ok)} ({len(recs) - len(ok)})",
+        "task pass@1": _rate(sum(1 for r in ok if task_passed(r)), len(ok)),
+        "scenario pass^k (all runs pass)": pass_k_str,
         "correct behaviour (change/abort)": _rate(sum(1 for r in ok if r["behaviour_ok"]), len(ok)),
+        "dual-ok split (change/abort)": dual_str,
+        "conflict detection P/R/F1": conf_str,
         "2a first-attempt valid proposal": _rate(sum(1 for r in proposals if r["first_attempt_valid"]),
                                                  len(proposals)),
         "2b repair success within K=3": _rate(sum(1 for r in needed_repair if r["repaired"]),
@@ -491,6 +542,7 @@ def comparison_matrix(recs: List[dict], multi_cond: bool = False) -> List[List[s
         faithful = [r for r in ok if r.get("faithful") is not None]
         rows.append([
             model, source, comparability, len(grouped), len({r["scenario"] for r in grouped}),
+            f"{sum(1 for r in ok if task_passed(r))}/{len(grouped)}",
             f"{sum(1 for r in ok if r.get('behaviour_ok'))}/{len(grouped)}",
             f"{sum(1 for r in faithful if r['faithful'])}/{len(faithful)}" if faithful else "-",
         ])
@@ -533,7 +585,7 @@ def render_report(recs: List[dict], markdown: bool = False) -> str:
     parts.append("")
     parts.append(f"{h}Dataset/provenance tracks")
     parts.append(_table(
-        ["model", "source", "comparability", "runs", "tasks", "behaviour ok", "faithful"],
+        ["model", "source", "comparability", "runs", "tasks", "pass@1", "behaviour ok", "faithful"],
         comparison_matrix(recs, multi_cond=multi_cond), markdown,
     ))
     parts.append("")

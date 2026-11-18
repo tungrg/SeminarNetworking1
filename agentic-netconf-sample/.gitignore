@@ -5,3 +5,5 @@ __pycache__/
 *.key
 # Benchmark output (commit selected result files deliberately with `git add -f`)
 results/
+# Cached external datasets fetched via 'netagent external fetch'
+datasets/
