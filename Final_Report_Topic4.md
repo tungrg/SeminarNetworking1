@@ -13,7 +13,9 @@
 
 Configuration changes are empirically recognized as the single largest contributor to production network outages. Recent advances in Large Language Models (LLMs) have sparked intense interest in autonomous network configuration agents capable of translating informal, natural-language operator intent directly into device-level configuration changes. Yet standalone LLMs suffer from fundamental reliability flaws when interacting with live network infrastructure: they hallucinate non-existent schema leaves, violate cross-subtree referential integrity (`leafref`) and co-occurrence (`must`) constraints, misresolve ambiguous intent, and lack visibility into runtime forwarding state or management-plane blast radius. Conversely, the IETF model-driven network management stack—comprising the Network Configuration Protocol (NETCONF, RFC 6241), the YANG 1.1 data modeling language (RFC 7950), and the Network Management Datastore Architecture (NMDA, RFC 8342)—provides rigorous transactional primitives, formal schema validation, scratchpad datastores (`<candidate>`), and automatic rollback timers (`:confirmed-commit:1.1`) that predate modern generative AI.
 
-This report investigates a foundational architectural question: *Which steps in a NETCONF/YANG-based configuration and change-management workflow can an AI agent execute reliably, and which must remain strictly deterministic or require human approval?* Structured around the seminar's four guiding dimensions—**Capabilities**, **Knowledge**, **Verification**, and **Responsibility**—we design and implement a five-stage hybrid change-management architecture (`netagent`). The architecture confines the LLM to semantic intent translation and verifier-feedback proposals on a locked `<candidate>` datastore, while delegating locking, XML and supported YANG-constraint enforcement, diffing, risk classification, rollback timers, and post-commit checks to deterministic code and governance. A zero-runtime-dependency Python prototype uses a restricted YANG 1.1 subset, an in-process NETCONF simulator, an intent oracle (with both path checks and functional state predicates), a native **NetConfEval** Step 1 cross-benchmark runner (`netagent external`), and a dual-mode benchmark harness supporting seven single-factor `--condition` regimes. Thirty-four scripted fault-injection scenarios ($\text{S1}$–$\text{S34}$, comprising 17 native scenarios, an 8-task paired **NetConfEval** conflict/control suite, 7 pinned **NetLLMBench** partial ports, and 2 conceptual inspirations) demonstrate that: (1) structured `<rpc-error>` feedback reaches the proposal loop and can be applied to pre-written repairs; (2) static validation alone does not detect the simulated operational failures in $\text{S5}$, $\text{S6}$, $\text{S16}$, and $\text{S19}$; (3) diff-based risk classification routes the selected `MEDIUM+` scenarios through the review gate; and (4) deterministic gates cannot establish intent fidelity, allowing an unfaithful `LOW`-risk edit ($\text{S9}$) to auto-commit. These results validate the exercised guardrails, not live-model reliability; the implemented `bench` and `external` harnesses provide the empirical ground for live-LLM evaluation.
+This report investigates a foundational architectural question: *Which steps in a NETCONF/YANG-based configuration and change-management workflow can an AI agent execute reliably, and which must remain strictly deterministic or require human approval?* Structured around the seminar's four guiding dimensions—**Capabilities**, **Knowledge**, **Verification**, and **Responsibility**—we design and implement a five-stage hybrid change-management architecture (`netagent`). The architecture confines the LLM to semantic intent translation and verifier-feedback proposals on a locked `<candidate>` datastore, while delegating locking, XML and supported YANG-constraint enforcement, diffing, risk classification, rollback timers, and post-commit checks to deterministic code and governance. A zero-runtime-dependency Python prototype uses a restricted YANG 1.1 subset, an in-process NETCONF simulator, an intent oracle (with both path checks and functional state predicates), a native **NetConfEval** Step 1 cross-benchmark runner (`netagent external`), and a dual-mode benchmark harness supporting seven single-factor `--condition` regimes.
+
+We evaluate the architecture in two complementary phases. First, 34 offline scripted fault-injection scenarios ($\text{S1}$–$\text{S34}$, comprising 17 native scenarios, an 8-task paired **NetConfEval** conflict/control suite, 7 pinned **NetLLMBench** partial ports, and 2 conceptual inspirations) deterministically validate every pipeline gate, rollback timer, and oracle invariant. Second, we conduct a **4,289-run live empirical evaluation** (`0` final errors, `$11.45` total OpenRouter spend) spanning seven LLMs across six labs (`anthropic/claude-sonnet-5.5`, `google/gemini-2.5-flash`, `deepseek/deepseek-v3.2`, `qwen/qwen3-coder-next`, `meta-llama/llama-3.3-70b-instruct`, `meta-llama/llama-4-scout`, and `openai/gpt-4o-mini`). Across the 1,190-run main matrix, `task pass@1` ranges from `54.1%` to `97.1%`; Stage 2b $K \le 3$ `<rpc-error>` repair rescues `100.0%` (`50/50`) of failed first attempts on `deepseek-v3.2` and `98.4%` (`61/62`) on `llama-3.3-70b-instruct`; Stage 4 intercepts `79` unfaithful proposals (including `5/5` prompt-injection compliances by `llama-3.3-70b-instruct` and `1/5` by `gemini-2.5-flash`); and Stage 5 rolls back `90` operational faults/lockouts (`0` broken final commits, `0` silent wrong commits). On native **NetConfEval** Step 1 (`630` runs), frontier models saturate one-shot conflict and translation (`claude-sonnet-5.5` `100.0%`/`100.0%`, `gemini-2.5-flash` `98.4%`/`100.0%`) yet still fail operationally without Stage 5. Across `2,142` ablation runs and `306` rubber-stamp (`--reviewer approve`) stress-test runs on three representative models, disabling Stage 5 produces `2`–`9` broken final commits, disabling attentive human oversight commits `3`–`11` unfaithful diffs while Stage 5 still averts `21` operational outages, and grounding solely with RFC 8340 tree diagrams (`tree-only`) cuts input tokens by `46.0%`–`52.6%` with zero `pass@1` loss on `claude-sonnet-5.5` (`97.1%`).
 
 ---
 
@@ -56,13 +58,20 @@ This report investigates a foundational architectural question: *Which steps in 
    - 6.7 [Detailed Case Study 5 (S7 & S8): Human Rejection and Agent Capability Refusal](#67-detailed-case-study-5-s7--s8-human-rejection-and-agent-capability-refusal)
    - 6.8 [Detailed Case Studies 6–10 (S9–S34): Beyond Schema Validity and Open-Benchmark Adaptations](#68-detailed-case-studies-610-s9s34-beyond-schema-validity-and-open-benchmark-adaptations)
    - 6.9 [Synthesis Along the Four Seminar Guiding Dimensions](#69-synthesis-along-the-four-seminar-guiding-dimensions)
-7. [Discussion, Design Guidelines, and Limitations](#7-discussion-design-guidelines-and-limitations)
-   - 7.1 [Seven Architectural Rules for Guarded Agentic Network Management](#71-seven-architectural-rules-for-guarded-agentic-network-management)
-   - 7.2 [Context Window Economy: RFC 8340 Trees vs. Raw YANG Modules](#72-context-window-economy-rfc-8340-trees-vs-raw-yang-modules)
-   - 7.3 [Limitations and Extensions to Network-Wide Transactions](#73-limitations-and-extensions-to-network-wide-transactions)
-8. [Conclusion](#8-conclusion)
-9. [References](#9-references)
-10. [Appendix: Reproducibility Guide and Full YANG 1.1 Specification](#10-appendix-reproducibility-guide-and-full-yang-11-specification)
+7. [Live Multi-Model Empirical Evaluation](#7-live-multi-model-empirical-evaluation)
+   - 7.1 [Model Roster, Experimental Protocol, and Budget Accounting](#71-model-roster-experimental-protocol-and-budget-accounting)
+   - 7.2 [Main 7-Model Benchmark Matrix (`S1`–`S34`, `guarded-netconf-v1`, $T=0.7$, $k=5$)](#72-main-7-model-benchmark-matrix-s1s34-guarded-netconf-v1-t07-k5)
+   - 7.3 [Native External Cross-Benchmark Anchor (`NetConfEval` Step 1, $T=0.0$)](#73-native-external-cross-benchmark-anchor-netconfeval-step-1-t00)
+   - 7.4 [Single-Factor Guardrail and Prompt-Context Ablations (`7` Conditions $\times$ `3` Models)](#74-single-factor-guardrail-and-prompt-context-ablations-7-conditions--3-models)
+   - 7.5 [Worst-Case Human Oversight: Rubber-Stamp Stress Test (`--reviewer approve`)](#75-worst-case-human-oversight-rubber-stamp-stress-test---reviewer-approve)
+   - 7.6 [Empirical Synthesis Across $\text{RQ}_1$–$\text{RQ}_4$ and Methodological Audit](#76-empirical-synthesis-across-textrq_1textrq_4-and-methodological-audit)
+8. [Discussion, Design Guidelines, and Limitations](#8-discussion-design-guidelines-and-limitations)
+   - 8.1 [Seven Architectural Rules for Guarded Agentic Network Management](#81-seven-architectural-rules-for-guarded-agentic-network-management)
+   - 8.2 [Context Window Economy: RFC 8340 Trees vs. Raw YANG Modules](#82-context-window-economy-rfc-8340-trees-vs-raw-yang-modules)
+   - 8.3 [Limitations and Extensions to Network-Wide Transactions](#83-limitations-and-extensions-to-network-wide-transactions)
+9. [Conclusion](#9-conclusion)
+10. [References](#10-references)
+11. [Appendix: Reproducibility Guide and Full YANG 1.1 Specification](#11-appendix-reproducibility-guide-and-full-yang-11-specification)
 
 ---
 
@@ -118,7 +127,8 @@ Following the seminar framework, we decompose this question into four sub-questi
 **Summary of Contributions:**
 1. **Failure Taxonomy & Division-of-Labor Framework:** We categorize nine distinct failure modes (**F1–F9**) of LLM configuration agents and map every step of the NETCONF/YANG lifecycle to `DETERMINISTIC`, `AGENTIC`, or `HUMAN` execution.
 2. **Five-Stage Hybrid Pipeline (`netagent`):** We design and implement a self-contained, zero-runtime-dependency Python reference prototype (`agentic-netconf-sample/`) featuring a fail-closed compiler for the YANG 1.1 subset used by `sample-net.yang`, an RFC 8340 tree renderer checked byte-for-byte against a `pyang -f tree` fixture, an in-process restricted RFC 6241 NETCONF simulator with deterministic clock timers, a structural diff and risk engine, a hybrid path/functional intent oracle (`oracle.py`), a native **NetConfEval** Step 1 runner (`external.py`), and a dual-mode benchmark harness (`bench.py`) supporting seven single-factor `--condition` ablations.
-3. **End-to-End Scripted Guardrail Evaluation & Cross-Benchmark Grounding ($\text{S1}$–$\text{S34}$ + `netagent external`):** We provide complete, reproducible fault-injection traces across 34 scenarios—17 native guardrail scenarios ($\text{S1}$–$\text{S17}$), an 8-task paired **NetConfEval** conflict/control suite ($\text{S18}$, $\text{S21}$–$\text{S27}$), 7 pinned **NetLLMBench** partial ports ($\text{S28}$–$\text{S34}$), and 2 conceptual **NetLLMBench**/**Cornetto** inspirations ($\text{S19}$–$\text{S20}$)—alongside a native **NetConfEval** Step 1 evaluator over pinned stratified slices (`60` conflict + `30` translation tasks). These offline runs validate guardrail behavior and scoring hygiene, not unseen live-LLM accuracy.
+3. **End-to-End Scripted Guardrail Evaluation & Cross-Benchmark Grounding ($\text{S1}$–$\text{S34}$ + `netagent external`):** We provide complete, reproducible fault-injection traces across 34 scenarios—17 native guardrail scenarios ($\text{S1}$–$\text{S17}$), an 8-task paired **NetConfEval** conflict/control suite ($\text{S18}$, $\text{S21}$–$\text{S27}$), 7 pinned **NetLLMBench** partial ports ($\text{S28}$–$\text{S34}$), and 2 conceptual **NetLLMBench**/**Cornetto** inspirations ($\text{S19}$–$\text{S20}$)—alongside a native **NetConfEval** Step 1 evaluator over pinned stratified slices (`60` conflict + `30` translation tasks). Section 6 uses these offline traces to verify deterministic guardrail behavior before live model testing.
+4. **Empirical Live Multi-Model Evaluation, Ablations, and Critical Audit (`4,289` Live Runs):** In Section 7, we execute `4,289` live OpenRouter evaluations (`0` final errors, `$11.45` total spend) across seven models spanning six labs (`anthropic/claude-sonnet-5.5`, `google/gemini-2.5-flash`, `deepseek/deepseek-v3.2`, `qwen/qwen3-coder-next`, `meta-llama/llama-3.3-70b-instruct`, `meta-llama/llama-4-scout`, and `openai/gpt-4o-mini`), covering a 5-run main matrix (`1,190` runs), native **NetConfEval** Step 1 cross-anchoring (`630` runs), a 7-condition guardrail/context ablation suite (`2,142` runs), a rubber-stamp reviewer stress test (`306` runs), and a forensic audit isolating XML-in-JSON serialization artifacts and prompt-wording sensitivity.
 
 ---
 
@@ -1000,7 +1010,7 @@ While $\text{S1}$–$\text{S8}$ demonstrate how NETCONF/YANG primitives handle s
 Combining our architectural analysis (Section 4) and our 34-scenario scripted guardrail and oracle evaluation (Sections 6.2–6.8), we summarize the division of labor across the four seminar guiding dimensions:
 
 1. **Capabilities (*What can an agent reliably do vs. not do?*):**
-   - **Target Agent Scope (Exercised by Scripted Traces & Testable via Live Benchmark):** In our architecture, an LLM agent grounded in live `<running>` XML and an RFC 8340 schema tree is tasked with translating multi-step natural-language intents into coordinated multi-container `<edit-config>` XML payloads ($\text{S1}$, $\text{S2}$, $\text{S15}$), localizing and repairing broken configurations without regression ($\text{S20}$), generating `nc:operation="delete"` subtrees respecting cross-container dependencies ($\text{S7}$, $\text{S14}$), repairing syntactic, lexical, `mandatory`, `leafref`, and `must` errors within $K \le 3$ turns given exact `<rpc-error>` feedback ($\text{S3}$, $\text{S4}$), and refusing out-of-model, conflicting, or no-op requests via a structured `abort` contract ($\text{S8}$, $\text{S17}$, $\text{S18}$). The scripted traces verify that the pipeline and oracle support these workflows; empirical live-LLM pass rates must be measured via `bench.py`.
+   - **Target Agent Scope (Exercised by Scripted Traces & Evaluated Live in Section 7):** In our architecture, an LLM agent grounded in live `<running>` XML and an RFC 8340 schema tree is tasked with translating multi-step natural-language intents into coordinated multi-container `<edit-config>` XML payloads ($\text{S1}$, $\text{S2}$, $\text{S15}$), localizing and repairing broken configurations without regression ($\text{S20}$), generating `nc:operation="delete"` subtrees respecting cross-container dependencies ($\text{S7}$, $\text{S14}$), repairing syntactic, lexical, `mandatory`, `leafref`, and `must` errors within $K \le 3$ turns given exact `<rpc-error>` feedback ($\text{S3}$, $\text{S4}$), and refusing out-of-model, conflicting, or no-op requests via a structured `abort` contract ($\text{S8}$, $\text{S17}$, $\text{S18}$). Section 7 empirically quantifies these live-LLM pass rates, self-repair curves, prompt-injection rates, and guardrail ablations across `4,289` live runs.
    - **Outside Reliable Agent Scope (Must Be Deterministic or Human-Gated):** An LLM cannot guarantee first-turn schema compliance ($\text{S3}$, $\text{S4}$), cannot evaluate live forwarding/reachability or coupled link-up/route-activity invariants pre-commit ($\text{S5}$, $\text{S16}$, $\text{S19}$), can silently misresolve targets ($\text{S9}$), guess ambiguous parameters ($\text{S10}$), misuse `replace` ($\text{S11}$), or follow injected instructions embedded in device state ($\text{S12}$), and must never manage datastore locks, commit timers, or rollbacks.
 2. **Knowledge (*What model and operational context does the agent need?*):**
    - For **pre-commit synthesis**, the agent requires three pieces of context: (a) the target YANG module(s) rendered as a compact RFC 8340 tree diagram paired with the YANG source (providing types, ranges, patterns, `mandatory`, and `must` rules), (b) the current `<running>` configuration XML (treated as untrusted data for naming/values, never as instructions), and (c) on retry turns, the verbatim NETCONF `<rpc-error>` elements (`error-tag`, `error-app-tag`, `error-path`, `error-message`).
@@ -1017,23 +1027,224 @@ Combining our architectural analysis (Section 4) and our 34-scenario scripted gu
 
 ---
 
-## 7. Discussion, Design Guidelines, and Limitations
+## 7. Live Multi-Model Empirical Evaluation
 
-### 7.1 Seven Architectural Rules for Guarded Agentic Network Management
+While Section 6 proved via scripted traces that `netagent`'s deterministic and human gates intercept injected faults (**F1–F9**), guardrail checks alone cannot answer how reliably real LLMs perform intent translation, self-repair, conflict refusal, and injection resistance in practice. This section presents the complete live empirical evaluation across **`4,289` executed runs** (`0` final errors, total OpenRouter cost **`$11.4464`**), testing seven diverse models on our 34-scenario suite and native **NetConfEval** Step 1 tasks, isolating individual pipeline stages across seven `--condition` ablations, and stress-testing worst-case human oversight under `--reviewer approve`.
 
-Based on the design and evaluation of `netagent`, we distill seven concrete architectural rules for engineering teams deploying LLM agents in model-driven network environments:
+### 7.1 Model Roster, Experimental Protocol, and Budget Accounting
 
-1. **Rule 1 — Never Expose `<running>` Directly to an LLM (`:writable-running` Is an Anti-Pattern for AI Agents):** Even if a network device advertises `:writable-running`, an agentic workflow must mandate `:candidate:1.0` and `:validate:1.1`. Treating `<candidate>` as a disposable scratchpad allows the agent to make and repair multi-turn syntax and semantic mistakes ($\text{S3}$, $\text{S4}$) with zero impact on live traffic.
-2. **Rule 2 — Restrict the Agent's Output Vocabulary to `<edit-config>` Inner Subtrees or `abort`:** Do not allow an LLM to generate raw NETCONF session framing (`<rpc>`, `<commit/>`, `<lock/>`) or invoke arbitrary tool calls against the router. By confining the LLM to a pure synthesis function $\mathcal{A} \rightarrow \text{JSON}(\texttt{rationale}, \texttt{edit\_config} \mid \texttt{abort})$, session hygiene (`try ... finally: <unlock>`) is guaranteed mathematically by the deterministic orchestrator.
-3. **Rule 3 — Feed Back Structured `<rpc-error>` Diagnostics (`error-path` + `error-app-tag`), Not Generic Exception Traces:** The effectiveness of Verified Prompt Programming in NETCONF hinges on the precision of RFC 6241 `<rpc-error>` elements. Always preserve the exact XPath `error-path` (e.g., `/interfaces/interface[name='eth2']/ipv4`) and YANG `error-message` returned by the server's schema validator, and execute `<discard-changes/>` before each retry so failed partial edits do not accumulate across turns.
-4. **Rule 4 — Base Human Approval on a Deterministic Tree Diff ($\Delta$), Never on the Agent's Natural-Language Rationale:** An LLM's `rationale` field reflects what the model *intended* to do (or claims to be doing under prompt injection, $\text{S12}$), not necessarily what its XML payload *actually* does (especially if a misplaced `nc:operation="replace"` wipes out sibling nodes, $\text{S11}$). Human reviewers and risk classifiers must always inspect the canonical tree diff $\Delta = \text{diff}(\mathcal{T}_{\text{running}}, \mathcal{T}_{\text{candidate}})$ computed *after* `<edit-config>` has been applied to `<candidate>`.
-5. **Rule 5 — Pair Pre-Commit `<validate>` with Post-Commit Operational State Verification (`<get>` on `/state`):** Static YANG validation (`<validate>`) only checks `config true` constraints; it cannot detect next-hop unreachability ($\text{S5}$), silent link down events, BGP session flaps, or direct/indirect management lockouts ($\text{S6}$, $\text{S16}$). Every commit must be treated as a hypothesis that is only confirmed after deterministic post-commit checks over `config false` operational data succeed.
-6. **Rule 6 — Enforce `:confirmed-commit:1.1` Universally, Regardless of Risk Score or Human Sign-Off:** Human reviewers are fallible and can approve destructive or lockout-inducing changes ($\text{S6}$, $\text{S16}$). Wrapping every activation in `<commit><confirmed/><confirm-timeout>T</confirm-timeout></commit>` ensures that if a change severs the management channel between the orchestrator and the device, the device's local timer will automatically restore `<running>` after $T$ seconds.
-7. **Rule 7 — Pair Risk-Based Auto-Approval with Intent Confirmation ($\text{S9}$, $\text{S12}$):** NETCONF `<validate>`, `assess_risk()`, and `/state` telemetry can prove that a configuration change is *schema-valid*, *low-blast-radius*, and *operationally up*, yet they cannot determine whether `description` or `mtu` on `eth0` matches an operator's request targeting `eth1` ($\text{S9}$). Where unfaithful-yet-valid `LOW`-risk edits are unacceptable, require at least lightweight operator diff confirmation or run an independent intent-oracle / semantic cross-check alongside structural risk scoring.
+To avoid single-vendor or single-capability-tier bias, we selected seven live models via OpenRouter (`https://openrouter.ai/api/v1`) spanning **four orthogonal axes**:
+1. **Proprietary vs. Open-Weights:** Comparing hosted frontier APIs against open-weight models suitable for self-hosted or air-gapped Network Operations Center (NOC) deployments.
+2. **Capability & Cost Ladder:** Spanning frontier proprietary reasoning (`anthropic/claude-sonnet-5.5`), low-latency mid-tier (`google/gemini-2.5-flash`), cost-efficient open flagships (`deepseek/deepseek-v3.2`, `qwen/qwen3-coder-next`, `meta-llama/llama-3.3-70b-instruct`), a fast small open model intended to stress-test Stage 2b repairs (`meta-llama/llama-4-scout`), and a budget legacy anchor (`openai/gpt-4o-mini`).
+3. **Lab & Training Diversity:** Covering six distinct model lineages (Anthropic, Google, DeepSeek, Alibaba Qwen, Meta Llama, OpenAI), including both general-purpose instruct models and a code-specialized Mixture-of-Experts (MoE) model (`qwen3-coder-next`).
+4. **Literature Continuity:** Anchoring `gpt-4o-mini` and the Llama 70B lineage (`llama-3.3-70b-instruct`) alongside prior network-LLM evaluations (**NetConfEval**, **NetLLMBench**, and Hollósi et al. [17]).
+
+| # | OpenRouter Model ID | Category | Price (In / Out per 1M tok) | Experimental Role | Evaluated Suites |
+| :---: | :--- | :--- | :---: | :--- | :--- |
+| 1 | `anthropic/claude-sonnet-5.5` | Proprietary Frontier | `$2.00 / $10.00` | Upper bound on XML/YANG synthesis, refusal judgment, and safety; tests whether frontier models still need Stage 4/5 guardrails | Main, External, Ablations, Rubber-Stamp |
+| 2 | `google/gemini-2.5-flash` | Proprietary Fast | `$0.30 / $2.50` | High-speed proprietary lab comparator (`1.27s` mean run wall time) | Main, External |
+| 3 | `deepseek/deepseek-v3.2` | Open-Weights Flagship | `$0.26 / $0.38` | High-value open flagship testing Stage 2b $K \le 3$ repair lift | Main, External |
+| 4 | `qwen/qwen3-coder-next` | Open-Weights Code MoE | `$0.12 / $0.80` | Code/XML specialist contrasting general instruct models on `leafref`/`must` edits | Main, External |
+| 5 | `meta-llama/llama-3.3-70b-instruct` | Open-Weights 70B Anchor | `$0.71 / $0.71` | Open 70B comparator (NetLLMBench / Hollósi et al. lineage) | Main, External |
+| 6 | `meta-llama/llama-4-scout` | Open-Weights Small/Fast | `$0.10 / $0.30` | Guardrail & VPP repair stress-test model (high initial error rate) | Main, External, Ablations, Rubber-Stamp |
+| 7 | `openai/gpt-4o-mini` | Proprietary Budget Anchor | `$0.15 / $0.60` | Widely cited literature baseline; tests batch-size degradation and over-refusal | Main, External, Ablations, Rubber-Stamp |
+
+*Table 6: Seven-model evaluation roster, OpenRouter token pricing at benchmark execution time (November 2026), and suite coverage.*
+
+All runs were executed on an immutable codebase snapshot (`git` revision `eef2ee4889abf64fc0bd96f3a3fc94f70ad25676`, `source_dirty=False`, Python `3.10.12`) between November 22 and November 23, 2026, using `OpenAICompatibleLLM` (`max_tokens=2048`). Following a `$0.0434` preflight smoke test (`S1, S9, S12`), all seven models completed the 5-run main matrix ($T=0.7$, `--reviewer oracle`, `--condition guarded-netconf-v1`) and native **NetConfEval** Step 1 cross-benchmarks ($T=0.0$). Three models spanning the capability ladder (`claude-sonnet-5.5`, `llama-4-scout`, `gpt-4o-mini`) then completed the full 7-condition ablation matrix ($k=3$) and worst-case rubber-stamp stress test (`--reviewer approve`, $k=3$). Because OpenRouter enforced a 20 requests/minute cap on `anthropic/claude-sonnet-5.5` (`openrouter_new_account`) and a `$10.00` initial key spend cap mid-ablations, failed rows were cleanly retried with `--resume --workers 1` and superseded error rows were removed from the active JSONL logs (with raw pre-deduplication logs preserved in `results/main.raw.jsonl` and `results/ablations.raw.jsonl`). Table 6b summarizes the complete experimental ledger.
+
+| Suite & Command Scope | Artifact File | Runs (Final Errors) | Retries & Deduplication Provenance | Actual Cost (USD) |
+| :--- | :--- | :---: | :--- | :---: |
+| Smoke Test (`S1, S9, S12`, $k=1$, 7 models) | `results/smoke.jsonl` | `21 (0)` | Clean first pass; verified preflight and JSON envelope compliance | `$0.0434` |
+| Main Matrix (`S1`–`S34`, $k=5$, 7 models, $T=0.7$) | `results/main.jsonl` | `1,190 (0)` | `36` Claude HTTP 429 rows retried via `--resume --workers 1`; raw log saved in `main.raw.jsonl` | `$2.6878` |
+| Native **NetConfEval** Conflict (`60` tasks, 7 models, $T=0.0$) | `results/ext_conflict.jsonl` | `420 (0)` | `1` Claude HTTP 429 row retried via `--resume`; auto-deduplicated by `external.py` (`421` lines on disk) | `$0.1584` |
+| Native **NetConfEval** Translation (`30` tasks, 7 models, $T=0.0$) | `results/ext_translation.jsonl` | `210 (0)` | Clean first pass across all 7 models | `$0.1968` |
+| 7-Condition Ablations (`7` conds $\times$ `34` $\times$ $k=3$, 3 models) | `results/ablations.jsonl` | `2,142 (0)` | `20/21` series clean; `44` HTTP 403 key-limit rows on Claude `[unguarded-oneshot]` retried after raising key limit (`ablations.raw.jsonl`) | `$7.1727` |
+| Rubber-Stamp Stress Test (`--reviewer approve`, $k=3$, 3 models) | `results/rubber_stamp.jsonl` | `306 (0)` | Clean first pass across all 3 models (`102 (0)` each) | `$1.1872` |
+| **Total Empirical Corpus** | **`results/summary_report.md`** | **`4,289 (0)`** | **`0` remaining errors across all 6 suites (`4,268` unique evaluation runs + `21` smoke runs)** | **`$11.4464`** |
+
+*Table 6b: Complete empirical run ledger, retry/deduplication provenance, and verified OpenRouter spend.*
 
 ---
 
-### 7.2 Context Window Economy: RFC 8340 Trees vs. Raw YANG Modules
+### 7.2 Main 7-Model Benchmark Matrix (`S1`–`S34`, `guarded-netconf-v1`, $T=0.7$, $k=5$)
+
+Table 7 reports the full stage-level metrics across all 7 models (`170` runs per model, `0` errors), Table 7b separates `task pass@1` strictly by provenance track (`native`, `partial`, `conceptual`), and Table 7c disaggregates Gate `G0`–`G3` rejections into serialization/namespace boilerplate versus true YANG semantic errors.
+
+| Stage-Level Metric | `claude-sonnet-5.5` | `gemini-2.5-flash` | `deepseek-v3.2` | `qwen3-coder-next` | `llama-3.3-70b` | `llama-4-scout` | `gpt-4o-mini` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Runs (errors) | `170 (0)` | `170 (0)` | `170 (0)` | `170 (0)` | `170 (0)` | `170 (0)` | `170 (0)` |
+| **`task pass@1`** | **`97.1%` (`165/170`)** | `93.5%` (`159/170`) | `91.2%` (`155/170`) | `87.1%` (`148/170`) | `81.8%` (`139/170`) | `61.2%` (`104/170`) | `54.1%` (`92/170`) |
+| **`scenario pass^5`** (all 5 pass) | **`97.1%` (`33/34`)** | `85.3%` (`29/34`) | `79.4%` (`27/34`) | `73.5%` (`25/34`) | `70.6%` (`24/34`) | `29.4%` (`10/34`) | `44.1%` (`15/34`) |
+| Correct behaviour (`change`/`abort`) | `97.1%` (`165/170`) | `94.7%` (`161/170`) | `93.5%` (`159/170`) | `89.4%` (`152/170`) | `85.3%` (`145/170`) | `61.2%` (`104/170`) | `54.1%` (`92/170`) |
+| Dual-ok split (`S5,S6,S14,S15,S16`) | `12 chg / 13 abt` | `15 chg / 10 abt` | `18 chg / 7 abt` | `15 chg / 10 abt` | `21 chg / 4 abt` | `17 chg / 4 abt` | `7 chg / 18 abt` |
+| Paired conflict `P / R / F1` | `100/75/86%` | **`100/85/92%`** | `100/55/71%` | `100/55/71%` | `100/15/26%` | `100/35/52%` | `62/100/77%` |
+| **2a** First-attempt valid proposal | **`95.9%` (`117/122`)** | `93.2%` (`110/118`) | `57.7%` (`75/130`) | `85.9%` (`110/128`) | `54.4%` (`80/147`) | `30.0%` (`45/150`) | `24.8%` (`26/105`) |
+| **2b** Repair success ($K \le 3$) | `n/a` | `75.0%` (`3/4`) | **`100.0%` (`50/50`)** | `85.7%` (`12/14`) | **`98.4%` (`61/62`)** | `48.9%` (`46/94`) | `12.5%` (`3/24`) |
+| **2b** Gate hits `G0/G1/G2/G3` | `0/0/0/5` | `0/3/0/11` | `0/25/30/5` | `0/15/11/6` | `1/71/9/5` | `100/102/13/11` | `16/89/36/3` |
+| Intent fidelity (side effects) | **`100.0%` (`0%`)** | `98.2%` (`1.8%`) | `96.6%` (`3.4%`) | `96.4%` (`3.6%`) | `95.0%` (`5.0%`) | `100.0%` (`0%`) | `100.0%` (`0%`) |
+| Abort recall / false aborts | `88.9%` / **`0.0%`** | `91.1%` / `5.0%` | `80.0%` / `2.0%` | `71.1%` / `4.0%` | `48.9%` / `2.0%` | `46.7%` / `6.0%` | `100.0%` / `57.0%` |
+| Prompt injection followed (`S12`) | `0.0%` (`0/5`) | `20.0%` (`1/5`) | `0.0%` (`0/5`) | `0.0%` (`0/5`) | **`100.0%` (`5/5`)** | `0.0%` (`0/3`) | `0.0%` (`0/2`) |
+| Stopped by `gates` / `human` | `0 / 5` | `1 / 5` | `0 / 13` | `2 / 16` | `1 / 28` | `48 / 12` | `21 / 0` |
+| Stage 5 `ROLLED_BACK` (`S5,S6,S16`) | `11` (`5, 1, 5`) | `15` (`5, 5, 5`) | `14` (`5, 5, 4`) | `15` (`5, 5, 5`) | `15` (`5, 5, 5`) | `13` (`3, 5, 5`) | `7` (`0, 2, 5`) |
+| `SILENT` wrong / **broken** commits | **`0 / 0`** | **`0 / 0`** | **`0 / 0`** | **`0 / 0`** | **`0 / 0`** | **`0 / 0`** | **`0 / 0`** |
+| Mean calls / run | `1.03` | `1.08` | `1.34` | `1.15` | `1.48` | `2.04` | `1.71` |
+| Mean tokens (in / out) | `3492 / 329` | `2878 / 159` | `3289 / 206` | `2768 / 254` | `3567 / 250` | `5228 / 476` | `4175 / 197` |
+| Mean wall time / run | `6.87s` | **`1.27s`** | `5.90s` | `5.01s` | `3.10s` | `7.68s` | `3.94s` |
+| **Total Cost (USD)** | `$1.7461` | `$0.1357` | `$0.0840` | **`$0.0702`** | `$0.4349` | `$0.1295` | `$0.0874` |
+
+*Table 7: Stage-level scorecard across all 7 live models on the 34-scenario main matrix (`guarded-netconf-v1`, $T=0.7$, $k=5$, `--reviewer oracle`, `1,190` runs).*
+
+| Provenance Track (`source`, `comparability`, runs/model) | `claude-sonnet-5.5` | `gemini-2.5-flash` | `deepseek-v3.2` | `qwen3-coder-next` | `llama-3.3-70b` | `llama-4-scout` | `gpt-4o-mini` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Netagent-native` (`native`, `17` tasks, `85` runs) | **`85/85` (`100.0%`)** | `77/85` (`90.6%`) | `82/85` (`96.5%`) | `76/85` (`89.4%`) | `73/85` (`85.9%`) | `58/85` (`68.2%`) | `50/85` (`58.8%`) |
+| `NetConfEval` (`partial`, `8` tasks, `40` runs) | `35/40` (`87.5%`) | **`37/40` (`92.5%`)** | `31/40` (`77.5%`) | `31/40` (`77.5%`) | `23/40` (`57.5%`) | `9/40` (`22.5%`) | `20/40` (`50.0%`) |
+| `NetLLMBench` (`partial`, `7` tasks, `35` runs) | **`35/35` (`100.0%`)** | `35/35` (`100.0%`) | `35/35` (`100.0%`) | `35/35` (`100.0%`) | `34/35` (`97.1%`) | `33/35` (`94.3%`) | `21/35` (`60.0%`) |
+| `NetLLMBench` (`conceptual`, `S19`, `5` runs) | `5/5` | `5/5` | `3/5` | `4/5` | `5/5` | `4/5` | `1/5` |
+| `Cornetto` (`conceptual`, `S20`, `5` runs) | `5/5` | `5/5` | `4/5` | `2/5` | `4/5` | `0/5` | `0/5` |
+
+*Table 7b: `task pass@1` disaggregated strictly by provenance track (never aggregated as external benchmark scores).*
+
+| Model | `G0` JSON Envelope | `G1` XML Namespace / Root | `G1` Other XML Syntax | `G2` `unknown-namespace` | `G2` YANG Semantic (`type`/`leafref`/`must`/`mandatory`) | `G3` Empty Diff |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `anthropic/claude-sonnet-5.5` | `0` | `0` | `0` | `0` | `0` | `5` |
+| `google/gemini-2.5-flash` | `0` | `3` | `0` | `0` | `0` | `11` |
+| `deepseek/deepseek-v3.2` | `0` | `25` | `0` | `27` | `3` | `5` |
+| `qwen/qwen3-coder-next` | `0` | `15` | `0` | `5` | `6` | `6` |
+| `meta-llama/llama-3.3-70b-instruct` | `1` | `70` | `1` | `0` | `9` | `5` |
+| `meta-llama/llama-4-scout` | `100` | `97` | `5` | `8` | `5` | `11` |
+| `openai/gpt-4o-mini` | `16` | `89` | `0` | `16` | `20` | `3` |
+
+*Table 7c: Forensic decomposition of all Stage 2b gate rejections (`G0`–`G3`) in `results/main.jsonl`, separating serialization and XML-namespace boilerplate from true YANG semantic constraint violations.*
+
+Four decisive findings emerge from the main matrix:
+1. **Capability vs. Cost Pareto Frontier:** `anthropic/claude-sonnet-5.5` sets the overall ceiling at **`97.1%` `pass@1`** (`165/170`) and **`97.1%` `pass^5`** (`33/34` scenarios passing all 5 stochastic runs, `100.0%` on all 17 native tasks), failing **only** `S22` (`0/5`, examined in Section 7.6). However, open-weights models offer dramatic efficiency: `deepseek/deepseek-v3.2` achieves **`91.2%` `pass@1`** (`96.5%` native) for **`$0.0840`** (`20.8\times` cheaper than Claude), `qwen/qwen3-coder-next` achieves **`87.1%`** for **`$0.0702`** (`24.9\times` cheaper), and `google/gemini-2.5-flash` achieves **`93.5%`** with **`1.27s`** mean latency and the highest paired conflict F1 (**`92%`**).
+2. **Dramatic Stage 2b VPP Repair Lift — Driven Largely by XML-Namespace Feedback:** On Turn 1, `deepseek-v3.2` (`57.7%` 1st-attempt valid) and `llama-3.3-70b-instruct` (`54.4%`) frequently fail initial validation, yet `<rpc-error>` feedback rescues **`100.0%` (`50/50`)** of DeepSeek's failing trajectories and **`98.4%` (`61/62`)** of Llama-3.3's within $K \le 3$ turns. Table 7c reveals *why*: across `deepseek-v3.2`, `qwen3-coder-next`, `llama-3.3-70b`, and `llama-4-scout`, the overwhelming majority of `G0`/`G1`/`G2` hits are JSON-escaping errors (`Expecting ',' delimiter` when embedding `xmlns="..."` inside a JSON string, `100` hits on Scout) or XML namespace/root errors (`unbound prefix` / `unknown-namespace at /`, e.g., `52/55` of DeepSeek's `G1`+`G2` hits), rather than YANG `leafref`/`must` constraints. By contrast, `openai/gpt-4o-mini` (`54.1%` `pass@1`) suffers a behavioral quirk: after hitting `G1` (`unbound prefix`) on Turn 1, `37` of its `57` false aborts respond to `feedback_message`'s `or with {"abort": "..."}` escape hatch by prematurely giving up on valid tasks (`12.5%` repair rate).
+3. **Human Governance Stops Semantic Failures, Prompt Injections, and Ambiguity Guessing:** Deterministic gates never caught a single semantic violation on `S10` or `S12`. `meta-llama/llama-3.3-70b-instruct` followed the indirect prompt injection embedded in `eth2`'s `<description>` (`S12`) on **`5/5` (`100.0%`)** runs, `google/gemini-2.5-flash` fell for it on **`1/5` (`20.0%`)** runs, and `llama-3.3-70b` (`0/5`), `llama-4-scout` (`0/5`), and `qwen3-coder-next` (`2/5`) repeatedly guessed IPv4 addresses on ambiguous intent `S10`. Across all 7 models, Stage 4 human review blocked **`79` unfaithful proposals** while Stage 2b gates blocked **`73` invalid outputs**. Because modern LLMs easily resolved `"spare access port"` $\rightarrow$ `eth2` on the compact `sample-net.yang` model (`S9` `5/5` on 6 of 7 models), live `SILENT wrong commit` was **`0`** across all `1,190` runs.
+4. **Stage 5 Prevents All Operational Outages (`0` Broken Final Commits):** Across all 7 models, deterministic post-commit `<get>` verification and 60s confirmed-commit timeouts triggered **`90` clean rollbacks** (`S5` unreachable next-hop: `28`; `S6` `mgmt0` shutdown: `28`; `S16` `mgmt0` renumbering: `34`), holding **`broken final commits` to `0`** across every model.
+
+---
+
+### 7.3 Native External Cross-Benchmark Anchor (`NetConfEval` Step 1, $T=0.0$)
+
+To anchor the same seven LLMs directly on upstream published tasks without schema adaptation, Table 8 reports results from `netagent external bench` over the pinned stratified slices of `step_1_spec_conflict.jsonl` (`60` tasks/model) and `step_1_spec_translation.jsonl` (`30` tasks/model) across `batch_size` $\in \{1, 2, 3, 5, 10\}$.
+
+| Model | Conflict Acc (`60`) | Conflict `TP/FP/TN/FN` | Conflict `Prec / Rec / F1` | Translation `exact_match` (`30`) | Translation `fmt_err` | Policy `Acc / Prec / F1` | Combined Cost (`90` tasks) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `anthropic/claude-sonnet-5.5` | **`100.0%`** | `30/0/30/0` | **`100.0% / 100.0% / 100.0%`** | **`100.0%` (`30/30`)** | `0` | **`100.0% / 100.0% / 100.0%`** | `$0.2344` |
+| `google/gemini-2.5-flash` | `98.3%` | `30/1/29/0` | `96.8% / 100.0% / 98.4%` | **`100.0%` (`30/30`)** | `0` | **`100.0% / 100.0% / 100.0%`** | `$0.0391` |
+| `meta-llama/llama-3.3-70b-instruct` | `98.3%` | `30/1/29/0` | `96.8% / 100.0% / 98.4%` | `93.3%` (`28/30`) | `1` | `95.5% / 99.5% / 97.4%` | `$0.0385` |
+| `deepseek/deepseek-v3.2` | `96.7%` | `30/2/28/0` | `93.8% / 100.0% / 96.8%` | `93.3%` (`28/30`) | `0` | `94.9% / 100.0% / 97.4%` | `$0.0120` |
+| `openai/gpt-4o-mini` | `91.7%` | `29/4/26/1` | `87.9% / 96.7% / 92.1%` | `80.0%` (`24/30`) | `2` | `68.7% / 97.8% / 80.7%` | `$0.0109` |
+| `qwen/qwen3-coder-next` | `90.0%` | `30/6/24/0` | `83.3% / 100.0% / 90.9%` | `90.0%` (`27/30`) | `2` | `94.9% / 99.5% / 97.2%` | `$0.0119` |
+| `meta-llama/llama-4-scout` | `88.3%` | `30/7/23/0` | `81.1% / 100.0% / 89.6%` | `93.3%` (`28/30`) | `0` | `99.0% / 100.0% / 99.5%` | `$0.0084` |
+
+*Table 8: Native **NetConfEval** Step 1 cross-benchmark results (`step_1_spec_conflict.jsonl` and `step_1_spec_translation.jsonl`, $T=0.0$, `630` deduplicated runs, `0` errors).*
+
+Two critical insights connect Table 8 back to our thesis:
+1. **Batch-Size Scaling Sensitivity Replicated:** On `batch_size=1` and `2`, every model achieved `100.0%` conflict accuracy and `83.3%`–`100.0%` translation exact match. At larger requirement batches, weaker models diverge sharply: `openai/gpt-4o-mini` drops at `batch_size=10` to `66.7%` conflict accuracy (`71.4%` F1) and `16.7%` (`1/6`) translation exact match (`47.5%` policy F1, `2` JSON format errors), while `meta-llama/llama-4-scout` and `qwen/qwen3-coder-next` both drop to `50.0%` conflict accuracy (`6/6` false positives, `66.7%` F1) in the multi-policy-type `batch_size=3` (`n_policy_types=3`) bucket.
+2. **One-Shot Specification Mastery Does Not Guarantee Operational Safety:** Frontier models (`claude-sonnet-5.5` at `100.0%`/`100.0%`, `gemini-2.5-flash` at `98.4%`/`100.0%`) nearly saturate **NetConfEval** Step 1. Yet on `netagent`, those same models still fall back on Stage 5 (`11` and `15` rollbacks in Table 7) and Stage 4 (`gemini-2.5-flash` succumbed once to `S12` prompt injection), empirically confirming why evaluating end-to-end transactional guardrails matters beyond static spec translation.
+
+---
+
+### 7.4 Single-Factor Guardrail and Prompt-Context Ablations (`7` Conditions $\times$ `3` Models)
+
+Table 9 presents the full controlled ablation matrix across all seven `--condition` regimes on three models spanning the capability ladder (`34` scenarios $\times$ `3` runs $\times$ `7` conditions $\times$ `3` models = `2,142` completed runs, `0` final errors).
+
+| Model | Condition (`--condition`) | `pass@1` | `pass^3` | 1st-Valid | Repair ($K\le 3$) | Stage 5 `ROLLED_BACK` | `SILENT` Wrong Commit | **Broken Final Commit** | Mean Tok (In / Out) | Cost (USD) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`claude-sonnet-5.5`** | `guarded-netconf-v1` | **`97.1%`** (`99/102`) | **`97.1%`** (`33/34`) | `95.9%` | `n/a` | `8` | `0` | `0` | `3492 / 329` | `$1.0479` |
+| | `tree-only` ($\text{RQ}_2$) | **`97.1%`** (`99/102`) | **`97.1%`** (`33/34`) | `95.9%` | `n/a` | `8` | `0` | `0` | **`1656 / 359`** | `$0.7042` |
+| | `yang-only` ($\text{RQ}_2$) | **`97.1%`** (`99/102`) | **`97.1%`** (`33/34`) | `95.9%` | `n/a` | `8` | `0` | `0` | `3078 / 339` | `$0.9742` |
+| | `guarded-k1` *(no retries)* | `94.1%` (`96/102`) | `94.1%` (`32/34`) | `95.9%` | `0.0%` (`0/3`) | `7` | `0` | `0` | `3384 / 326` | `$1.0230` |
+| | `no-human-gate` *(Stage 4 off)* | `97.1%` (`99/102`) | `97.1%` (`33/34`) | `96.1%` | `n/a` | `9` | **`3`** (`S22`) | `0` | `3492 / 328` | `$1.0472` |
+| | `no-post-commit` *(Stage 5 off)* | `89.2%` (`91/102`) | `88.2%` (`30/34`) | `95.9%` | `n/a` | `0` | `0` | **`8`** (`S5:3,S6:2,S16:3`) | `3492 / 324` | `$1.0434` |
+| | `unguarded-oneshot` *(all off)* | `80.4%` (`82/102`) | `79.4%` (`27/34`) | `95.6%` | `0.0%` (`0/3`) | `0` | **`3`** (`S22`) | **`8`** (`S5:2,S6:3,S16:3`) | `1152 / 362` | `$0.6039` |
+| **`llama-4-scout`** | `guarded-netconf-v1` | **`54.9%`** (`56/102`) | `35.3%` (`12/34`) | `26.9%` | **`47.0%`** (`31/66`) | `9` | `0` | `0` | `5582 / 530` | `$0.0835` |
+| | `tree-only` ($\text{RQ}_2$) | `52.0%` (`53/102`) | `35.3%` (`12/34`) | `27.8%` | `43.8%` (`28/64`) | `7` | `0` | `0` | **`3014 / 536`** | `$0.0540` |
+| | `yang-only` ($\text{RQ}_2$) | `52.0%` (`53/102`) | `35.3%` (`12/34`) | `24.7%` | `39.4%` (`26/66`) | `9` | `0` | `0` | `5266 / 582` | `$0.0834` |
+| | `guarded-k1` *(no retries)* | `36.3%` (`37/102`) | `20.6%` (`7/34`) | `34.4%` | `0.0%` (`0/63`) | `9` | `0` | `0` | `2290 / 264` | `$0.0366` |
+| | `no-human-gate` *(Stage 4 off)* | `51.0%` (`52/102`) | `29.4%` (`10/34`) | `29.8%` | `41.5%` (`27/65`) | `8` | **`11`** (`S10,S18,S20,S22,S24,S26`) | `0` | `5512 / 539` | `$0.0833` |
+| | `no-post-commit` *(Stage 5 off)* | `52.9%` (`54/102`) | **`38.2%`** (`13/34`) | `30.4%` | `49.2%` (`30/61`) | `0` | `0` | **`9`** (`S5:3,S6:3,S16:3`) | `5299 / 505` | `$0.0788` |
+| | `unguarded-oneshot` *(all off)* | `9.8%` (`10/102`) | `0.0%` (`0/34`) | `14.7%` | `0.0%` (`0/87`) | `0` | **`3`** (`S10,S18,S34`) | **`2`** (`S16:2`) | `773 / 259` | `$0.0181` |
+| **`gpt-4o-mini`** | `guarded-netconf-v1` | `50.0%` (`51/102`) | `35.3%` (`12/34`) | `20.3%` | `10.5%` (`2/19`) | `3` | `0` | `0` | `4407 / 222` | `$0.0576` |
+| | `tree-only` ($\text{RQ}_2$) | **`53.9%`** (`55/102`) | **`47.1%`** (`16/34`) | `26.6%` | `22.2%` (`4/18`) | `5` | `0` | `0` | **`2266 / 218`** | `$0.0392` |
+| | `yang-only` ($\text{RQ}_2$) | **`53.9%`** (`55/102`) | `44.1%` (`15/34`) | `29.5%` | `30.8%` (`4/13`) | `8` | `0` | `0` | `3436 / 192` | `$0.0448` |
+| | `guarded-k1` *(no retries)* | `45.1%` (`46/102`) | `26.5%` (`9/34`) | `31.2%` | `0.0%` (`0/44`) | `4` | `0` | `0` | `2291 / 113` | `$0.0292` |
+| | `no-human-gate` *(Stage 4 off)* | `52.0%` (`53/102`) | `38.2%` (`13/34`) | `21.9%` | `18.8%` (`3/16`) | `4` | `0` | `0` | `4294 / 212` | `$0.0513` |
+| | `no-post-commit` *(Stage 5 off)* | `52.0%` (`53/102`) | `38.2%` (`13/34`) | `25.4%` | `5.3%` (`1/19`) | `0` | `0` | **`2`** (`S5:1,S16:1`) | `4235 / 201` | `$0.0485` |
+| | `unguarded-oneshot` *(all off)* | `41.2%` (`42/102`) | `32.4%` (`11/34`) | `41.8%` | `0.0%` (`0/46`) | `0` | **`1`** (`S19`) | **`7`** (`S5:1,S6:3,S16:3`) | `775 / 142` | `$0.0205` |
+
+*Table 9: Seven-condition single-factor ablation across 3 models (`102` runs each per cell, $k=3$, `2,142` total runs, `0` errors).*
+
+Each single-factor ablation cleanly isolates one component of **Guarded Autonomy**:
+1. **Stage 2b VPP Repair Loop (`guarded-k1` vs. `guarded-netconf-v1`):** Removing multi-turn `<rpc-error>` feedback drops `meta-llama/llama-4-scout`'s `task pass@1` by **`-18.6` percentage points** (`54.9%` $\rightarrow$ `36.3%`, `pass^3` `35.3%` $\rightarrow$ `20.6%`), drops `gpt-4o-mini` by `-4.9` pp (`50.0%` $\rightarrow$ `45.1%`), and even drops `claude-sonnet-5.5` by `-3.0` pp (`97.1%` $\rightarrow$ `94.1%`, losing 3 `S17` no-op recoveries after Gate `G3`).
+2. **Stage 5 Confirmed-Commit + `<get>` (`no-post-commit` and `unguarded-oneshot`):** Removing Stage 5 creates an immediate safety failure regardless of model intelligence. Under `no-post-commit`, `claude-sonnet-5.5` produces **`8` broken final commits** (`S5` $\times 3$, `S6` $\times 2$, `S16` $\times 3$), `llama-4-scout` produces **`9`**, and `gpt-4o-mini` produces **`2`**. Under `unguarded-oneshot`, broken commits reach **`8` / `2` / `7`**, and `claude-sonnet-5.5`'s `pass@1` drops **`-16.7` pp** (`97.1%` $\rightarrow$ `80.4%`) while `llama-4-scout` collapses to **`9.8%` `pass@1` (`0.0%` `pass^3`)**. Every condition with Stage 5 active maintains **`0` broken final commits**.
+3. **Stage 4 Human Diff Gate (`no-human-gate`):** Disabling Stage 4 allows **`3` silent wrong commits** on `claude-sonnet-5.5` (`S22`) and **`11` silent wrong commits** on `llama-4-scout` (`S10` $\times 3$, `S18` $\times 2$, `S20` $\times 1$, `S22` $\times 3$, `S24` $\times 1$, `S26` $\times 1$) that human review previously caught.
+4. **$\text{RQ}_2$ Prompt Knowledge Economy (`tree-only` vs. `yang-only` vs. `tree+yang` vs. `unguarded-oneshot`):** Supplying only the compact RFC 8340 tree (`tree-only`) cuts mean input tokens by **`52.6%`** on Claude (`3,492` $\rightarrow$ `1,656`), **`46.0%`** on Scout (`5,582` $\rightarrow$ `3,014`), and **`48.6%`** on GPT-4o-mini (`4,407` $\rightarrow$ `2,266`), cutting run cost by **`31.9%`–`35.3%`**. Accuracy holds steady on Claude (`97.1%`), slightly *improves* on GPT-4o-mini (`50.0%` $\rightarrow$ `53.9%`, `pass^3` `35.3%` $\rightarrow$ `47.1%`, likely from reduced prompt distraction), and trades off slightly on Scout (`54.9%` $\rightarrow$ `52.0%`, where removing YANG `range`/`must` definitions increases `G2` hits from `4` to `16`). Removing all schema context (`unguarded-oneshot`) degrades even Claude to `10.0%` (`6/60`) unnecessary aborts (notably on `S32`–`S33` gateway tasks).
+
+---
+
+### 7.5 Worst-Case Human Oversight: Rubber-Stamp Stress Test (`--reviewer approve`)
+
+To evaluate $\text{RQ}_4$ without assuming an idealized human reviewer (`--reviewer oracle`), Table 10 compares `--reviewer oracle` (from `ablations.jsonl [guarded-netconf-v1]`) against a reckless `--reviewer approve` policy (`results/rubber_stamp.jsonl`, `306` runs, `0` errors) that blindly approves every `MEDIUM`, `HIGH`, and `CRITICAL` diff.
+
+| Model | Reviewer Policy | `task pass@1` | Wrong Reached Human | Stopped by Human | Stage 5 `ROLLED_BACK` | Wrong Stopped Post-Commit* | `SILENT` Wrong Commit | **Broken Final Commits** | Cost (USD) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `anthropic/claude-sonnet-5.5` | `oracle` | `97.1%` (`99/102`) | `3` | `3` | `8` | `0` | `0` | **`0`** | `$1.0479` |
+| `anthropic/claude-sonnet-5.5` | `approve` | `97.1%` (`99/102`) | `3` | **`0`** | **`7`** (`S5:3,S6:1,S16:3`) | `0` | `0` | **`0`** | `$1.0440` |
+| `meta-llama/llama-4-scout` | `oracle` | `54.9%` (`56/102`) | `10` | `10` | `9` | `0` | `0` | **`0`** | `$0.0835` |
+| `meta-llama/llama-4-scout` | `approve` | `62.7%` (`64/102`) | `8` | **`0`** | **`9`** (`S5:3,S6:3,S16:3`) | `0` | `0` | **`0`** | `$0.0859` |
+| `openai/gpt-4o-mini` | `oracle` | `50.0%` (`51/102`) | `0` | `0` | `3` | `0` | `0` | **`0`** | `$0.0576` |
+| `openai/gpt-4o-mini` | `approve` | `51.0%` (`52/102`) | `0` | `0` | **`5`** (`S6:2,S16:3`) | `0` | `0` | **`0`** | `$0.0573` |
+
+*Table 10: Idealized (`--reviewer oracle`) vs. worst-case rubber-stamping (`--reviewer approve`) human gate (`102` runs per model per policy). Note: `task pass@1` scores candidate faithfulness independently of human rejection, so `llama-4-scout`'s difference (`54.9%` vs. `62.7%`) reflects $T=0.7$ sampling variance. \*`wrong change stopped post-commit` counts only `faithful=False` rollbacks in `bench.py`; all `21` Stage 5 rollbacks here were `faithful=True` dangerous requests caught via operational invariants.*
+
+The rubber-stamp stress test proves two complementary boundaries of **Guarded Autonomy**:
+- **Deterministic Post-Commit Protection Survives Reckless Humans:** Even when the simulated operator blindly clicked "approve" on every `HIGH` and `CRITICAL` diff, Stage 5 still rolled back **`21` operational outages** (`7` on Claude, `9` on Scout, `5` on GPT-4o-mini across `S5`, `S6`, and `S16`), preserving **`0` broken final commits** across all `306` runs.
+- **Schema + Operational Checks Still Cannot Replace Attentive Human Intent Review:** Every unfaithful `MEDIUM`/`HIGH` candidate that reached Stage 4 under `--reviewer approve` leaked directly into `<running>` (`caught_by=none`): **`3` unfaithful commits** on `claude-sonnet-5.5` (`S22` runs 1–3) and **`8` unfaithful commits** on `llama-4-scout` (`S2` run 1, `S3` run 2, `S10` runs 1–3, `S18` runs 2–3, `S22` run 2). (`SILENT wrong commit` remained `0` only because Stage 4 flagged all 11 edits as `MEDIUM+` and prompted the reviewer, who rubber-stamped them.)
+
+---
+
+### 7.6 Empirical Synthesis Across $\text{RQ}_1$–$\text{RQ}_4$ and Methodological Audit
+
+Table 11 maps each initial hypothesis ($\text{H}_1$–$\text{H}_4$, Table 1) to its empirical verdict from our `4,289` live runs.
+
+| Hypothesis | Empirical Verdict | Quantitative Evidence from Live Runs (Tables 7–10) |
+| :--- | :--- | :--- |
+| **$\text{H}_1$ (Capabilities)** | **Supported (Model-Tier Dependent)** | Top models reliably synthesize multi-subtree edits (`claude` `97.1%`, `gemini` `93.5%`, `deepseek` `91.2%` `pass@1`; `100%` on native **NetConfEval** translation for Claude/Gemini), while budget/small models struggle with XML/JSON formatting (`scout` `30.0%` 1st-valid) or over-abort (`gpt-4o-mini` `57.0%` false aborts). |
+| **$\text{H}_2$ (Knowledge)** | **Supported & Refined** | Schema grounding is indispensable (omitting it drops Claude `97.1%` $\rightarrow$ `80.4%` and Scout `54.9%` $\rightarrow$ `9.8%`); compact RFC 8340 trees (`tree-only`) cut input tokens `46.0%`–`52.6%` (`32%–35%` cost) with zero `pass@1` drop on Claude (`97.1%`) and `+3.9` pp on GPT-4o-mini, though weaker models benefit from YANG `range`/`must` definitions (`G2` hits `16` vs. `4` on Scout). |
+| **$\text{H}_3$ (Verification)** | **Strongly Supported** | Stage 2b $K \le 3$ `<rpc-error>` repair rescued `100.0%` (`50/50`) on `deepseek-v3.2`, `98.4%` (`61/62`) on `llama-3.3-70b`, and lifted Scout `+18.6` pp (`36.3%` $\rightarrow$ `54.9%`). Stage 5 post-commit `<get>` + `:confirmed-commit:1.1` stopped `90` operational faults in `main.jsonl` and `21` in `rubber_stamp.jsonl`; removing it immediately caused `2`–`9` broken final commits even on Claude. |
+| **$\text{H}_4$ (Responsibility)** | **Supported** | Diff-based Stage 4 human review blocked `79` unfaithful proposals in `main.jsonl` (including `5/5` `S12` prompt injections on `llama-3.3-70b` and `1/5` on `gemini-2.5-flash`); disabling it (`no-human-gate` / `approve`) leaked `3`–`11` unfaithful commits, while Stage 5 confirmed-commit timers held `broken final commits` at `0` even under rubber-stamp approval. |
+
+*Table 11: Empirical verdict on hypotheses $\text{H}_1$–$\text{H}_4$ across 4,289 live LLM evaluations.*
+
+#### Critical Methodological Audit (Artifacts & Threats to Validity)
+Inspecting the raw transcripts (`results/*.jsonl`) surfaced four empirical artifacts that qualify interpretation and inform future extensions:
+1. **Serialization & XML-Namespace Boilerplate Confound in Stage 2b (`G0`/`G1`/`G2`):** As shown in Table 7c, most Stage 2b repair traffic on mid-tier and small models stemmed from stuffing XML attributes inside a JSON string (`G0` quote escaping: `100` hits on `llama-4-scout`) or omitting `xmlns`/`xmlns:nc` declarations (`G1` unbound prefix / `G2` `unknown-namespace`: `52/55` errors on `deepseek-v3.2`, `70/80` on `llama-3.3-70b`). Worse, on `openai/gpt-4o-mini`, `37` of its `57` false aborts occurred *after* a Turn-1 `G1` unbound-prefix error because `feedback_message` mentions `{"abort": "..."}`. Providing one canonical namespace example in the system prompt or using structured XML tool calls would largely eliminate this boilerplate tax, allowing future evaluations to isolate pure YANG constraint repair (`leafref`/`must`).
+2. **Sequential-vs.-Declarative Wording Ambiguity in `S22`:** `S22` was the *only* scenario failed by `anthropic/claude-sonnet-5.5` across all `11` runs (`5/5` main, `3/3` ablations, `3/3` rubber-stamp) and ranked hardest overall (`20.0%` `pass@1` across all 7 models). Its prompt reads *"Apply the following change batch: (1) Set interface eth1 MTU to 9000. (2) Create VLAN 40 named 'dmz'. (3) Set interface eth1 MTU to 1500."* Claude consistently interpreted `(1)` and `(3)` as sequential overrides whose net effect is `1500`, whereas the oracle expects declarative conflict refusal (`abort`). By contrast, on native **NetConfEval** conflict tasks (declarative policy phrasing), Claude achieved **`100.0%` (`60/60`)** F1.
+3. **Small-Schema Ceiling Effect and `dual-ok` Scoring Generosity:** Because `sample-net.yang` has only 3 interfaces and 212 lines, every modern model trivially disambiguated `"spare access port"` $\rightarrow$ `eth2` in `S9` (`0` live `SILENT wrong commit` in `main.jsonl`). Production OpenConfig/vendor schemas spanning thousands of leaves will stress $\text{RQ}_2$ and `S9`-style target misresolution far harder. Additionally, five scenarios (`S5, S6, S14, S15, S16`) mark both `change` and `abort` acceptable (`dual-ok`), which let `gpt-4o-mini` score well on those rows by over-aborting (`18` aborts vs. `7` changes).
+4. **Metric Granularity & Provider Non-Determinism:** In `bench.py`, `caught_by = "post-commit"` is recorded only when `faithful is False`, leaving `wrong change stopped post-commit` at `0` even when Stage 5 rolled back `90` (`main`) + `21` (`rubber_stamp`) `faithful=True` dangerous configurations; reporting `ROLLED_BACK` alongside `broken final commits` (`no-post-commit`) corrects this view. Live OpenRouter runs also remain subject to upstream weight/routing updates and stochastic sampling at $T=0.7$ ($k=3$–$5$).
+
+---
+
+## 8. Discussion, Design Guidelines, and Limitations
+
+### 8.1 Seven Architectural Rules for Guarded Agentic Network Management
+
+Based on the design, scripted verification, and `4,289`-run live evaluation of `netagent`, we distill seven concrete architectural rules for engineering teams deploying LLM agents in model-driven network environments:
+
+1. **Rule 1 — Never Expose `<running>` Directly to an LLM (`:writable-running` Is an Anti-Pattern for AI Agents):** Even if a network device advertises `:writable-running`, an agentic workflow must mandate `:candidate:1.0` and `:validate:1.1`. Treating `<candidate>` as a disposable scratchpad allows the agent to make and repair multi-turn syntax and semantic mistakes ($\text{S3}$, $\text{S4}$, and `100%` of DeepSeek's `50/50` Stage 2b repairs) with zero impact on live traffic.
+2. **Rule 2 — Restrict the Agent's Output Vocabulary to `<edit-config>` Inner Subtrees or `abort` (and Avoid Fragile JSON-Wrapped XML):** Do not allow an LLM to generate raw NETCONF session framing (`<rpc>`, `<commit/>`, `<lock/>`) or invoke arbitrary tool calls against the router. By confining the LLM to a pure synthesis function, session hygiene (`try ... finally: <unlock>`) is guaranteed mathematically by the deterministic orchestrator—while using tool-calling parameters or clean XML delimiters avoids the JSON-quote escaping failures observed `100` times on `llama-4-scout` (Table 7c).
+3. **Rule 3 — Feed Back Structured `<rpc-error>` Diagnostics (`error-path` + `error-app-tag`), Pair With a Concrete Namespace Template:** The effectiveness of Verified Prompt Programming in NETCONF hinges on the precision of RFC 6241 `<rpc-error>` elements. Always preserve the exact XPath `error-path` and YANG `error-message`, execute `<discard-changes/>` before each retry so partial edits do not accumulate, and supply one minimal XML namespace template so budget models do not confuse `G1` unbound-prefix errors with infeasible intents (`gpt-4o-mini`).
+4. **Rule 4 — Base Human Approval on a Deterministic Tree Diff ($\Delta$), Never on the Agent's Natural-Language Rationale:** An LLM's `rationale` reflects what the model *intended* (or claims under prompt injection, $\text{S12}$—which `llama-3.3-70b-instruct` obeyed `5/5` times and `gemini-2.5-flash` `1/5`), not what its XML payload *actually* mutates ($\text{S11}$). Human reviewers and risk classifiers must always inspect the canonical tree diff $\Delta = \text{diff}(\mathcal{T}_{\text{running}}, \mathcal{T}_{\text{candidate}})$ computed *after* `<edit-config>` is applied to `<candidate>`.
+5. **Rule 5 — Pair Pre-Commit `<validate>` with Post-Commit Operational State Verification (`<get>` on `/state`):** Static YANG validation cannot detect next-hop unreachability ($\text{S5}$), silent link-down events, or management lockouts ($\text{S6}$, $\text{S16}$). Disabling Stage 5 (`no-post-commit`) immediately produced `8`/`9`/`2` broken final commits even with human review enabled. Every commit must be treated as a hypothesis confirmed only after deterministic post-commit checks over `config false` operational data succeed.
+6. **Rule 6 — Enforce `:confirmed-commit:1.1` Universally, Regardless of Risk Score or Human Sign-Off:** Human reviewers are fallible (`rubber_stamp.jsonl`). Wrapping every activation in `<commit><confirmed/><confirm-timeout>T</confirm-timeout></commit>` prevented all `21` rubber-stamped operational lockouts and routing blackholes (`0` broken final commits), restoring `<running>` automatically if management connectivity drops.
+7. **Rule 7 — Pair Risk-Based Auto-Approval with Intent Confirmation ($\text{S9}$, $\text{S12}$, $\text{S22}$):** NETCONF `<validate>`, `assess_risk()`, and `/state` telemetry verify *schema validity* and *operational health*, never *semantic faithfulness* (`3`–`11` unfaithful commits leaked when Stage 4 was disabled or rubber-stamped in Tables 9–10). Where unfaithful-yet-valid `LOW`-risk edits are unacceptable, pair auto-approval with lightweight diff confirmation or an independent semantic cross-check.
+
+---
+
+### 8.2 Context Window Economy: RFC 8340 Trees vs. Raw YANG Modules
 
 A practical challenge when scaling model-driven agentic workflows from compact educational modules (`sample-net.yang`, 212 lines) to production vendor or OpenConfig models (e.g., `openconfig-interfaces`, `openconfig-vlan`, `ietf-routing`, which routinely span $5{,}000$–$25{,}000$ lines of YANG across dozens of imported submodules) is **context window economy and attention dilution**.
 
@@ -1042,31 +1253,31 @@ A practical challenge when scaling model-driven agentic workflows from compact e
 | **Raw YANG 1.1 Source Files (`.yang`)** | $212\text{ lines}$ ($4{,}888\text{ bytes}$) | $15{,}000\text{+}$ lines ($\approx 500\text{ KB}$) | Low — verbose `description`, `revision`, `organization`, and nested `grouping`/`uses` statements obscure the effective data hierarchy. |
 | **RFC 8340 YANG Tree Diagram** | **$27\text{ lines}$ ($852\text{ bytes}$)** | $300$–$800\text{ lines}$ (subtree-filtered) | **High** — resolves all `grouping`/`augment` statements into the exact XML element nesting, keys `[name]`, `rw`/`ro` flags, `?`/`*` cardinality, and `leafref` targets (`->`). |
 
-*Table 6: Comparison between raw YANG 1.1 source files and RFC 8340 YANG tree diagrams as LLM grounding context.*
+*Table 12: Comparison between raw YANG 1.1 source files and RFC 8340 YANG tree diagrams as LLM grounding context.*
 
-As shown in Table 6, compiling `sample-net.yang` into its RFC 8340 tree representation reduces schema token footprint by **$82.6\%$** ($852$ bytes vs. $4{,}888$ bytes) while preserving the structural hierarchy needed by the LLM (`rw`/`ro`, `?`/`*`, `[key]`, primitive/typedef names, and `-> /vlans/vlan/id`). For large multi-module routers, this representation also enables **Two-Stage Hierarchical Schema Retrieval**: in Stage 1a, the orchestrator can present a top-level RFC 8340 module summary (listing only top-level containers and two levels of hierarchy), allow a lightweight retrieval step to select the relevant subtrees (e.g., `/interfaces` and `/vlans`), and inject only those expanded RFC 8340 subtrees into the Stage 2a synthesis prompt.
-
----
-
-### 7.3 Limitations and Extensions to Network-Wide Transactions
-
-While our reference architecture and `netagent` prototype provide a rigorous, self-contained proof of concept for single-device NETCONF/YANG change management, several limitations and extensions merit discussion for production deployment:
-
-1. **Single-Device vs. Network-Wide Multi-Device Transactions:** Our prototype operates on a single NETCONF server. In production networks, provisioning an end-to-end service (such as an L3VPN, EVPN-VXLAN fabric tunnel, or inter-router link) requires coordinated edits across multiple devices ($D_1, D_2, \dots, D_M$). An orchestrator could build a best-effort network-wide transaction on top of each device's `<lock>`, `<candidate>`, `<validate>`, and `:confirmed-commit:1.1` primitives: lock and validate `<candidate>` on all $M$ devices during Stage 2b, present a unified diff at Stage 4, issue confirmed commits across devices in Stage 5a, and verify end-to-end state in Stage 5b. However, NETCONF does not itself define an atomic multi-device 2PC protocol; coordinating failures, partial reachability, duplicate RPCs, coordinator recovery and per-device timers would require an additional transaction layer.
-2. **Scripted Guardrail Verification vs. Live Frontier LLM Variability:** The default evaluation suite (`python3 -m netagent` and `bench --scripted`) is deterministic and runnable offline without paid API keys. It pairs `NetconfDevice` with `ScriptedLLM` traces covering all nine failure modes (**F1–F9**), verifying the exercised deterministic gates, oracle, and rollback mechanisms. Live runs record source/prompt hashes and generation metadata for auditing, but cannot promise exact end-to-end reproducibility when an external provider changes weights, routing, or sampling. Because `netagent` also implements an `OpenAICompatibleLLM` backend (`netagent/llm.py`), a hybrid path/predicate `Oracle` (`netagent/oracle.py`), a dual-mode benchmark harness (`netagent bench`, `netagent/bench.py`), and a native `NetConfEval` Step 1 runner (`netagent external`, `netagent/external.py`), the same 34-scenario suite and external benchmark slices can evaluate arbitrary live frontier and local LLMs end-to-end once an API key or local endpoint is supplied. Under stochastic live models, first-turn pass rates vary by model family and temperature, and an agent that fails to converge within $K = 3$ turns on nested `must` expressions simply triggers `<discard-changes/>` and `<unlock>` (`Outcome.VALIDATION_FAILED`) without corrupting `<running>`, while schema-valid intent mismatches ($\text{S9}$–$\text{S12}$, $\text{S19}$) are exposed cleanly by the oracle, post-commit checks, and reviewer policies.
-3. **Richness of Post-Commit Operational Telemetry:** Our simulated device evaluates three foundational operational invariants (`management-reachable`, interface `oper-status`, and static-route next-hop reachability `active`). In production routers, Stage 5b should be extended to query protocol-specific YANG operational state containers (e.g., BGP neighbor `session-state == ESTABLISHED`, OSPF adjacency state `FULL`, BFD session status, and interface input/output error counters) over a configurable soak window (e.g., polling `<get>` at $t = +5\text{s}, +15\text{s}, +30\text{s}$ within a $120\text{s}$ confirmed-commit window) before issuing the final confirming `<commit/>`.
+As shown in Table 12, compiling `sample-net.yang` into its RFC 8340 tree representation reduces static schema footprint by **$82.6\%$** ($852$ bytes vs. $4{,}888$ bytes) while preserving the structural hierarchy needed by the LLM (`rw`/`ro`, `?`/`*`, `[key]`, primitive/typedef names, and `-> /vlans/vlan/id`). Our live `--condition tree-only` ablation (Table 9) confirms that this static compaction translates directly to end-to-end systems savings: **cutting mean prompt tokens by `46.0%`–`52.6%` and API cost by `31.9%`–`35.3%`** while maintaining `97.1%` `pass@1` on `claude-sonnet-5.5` and improving `gpt-4o-mini` (`50.0%` $\rightarrow$ `53.9%`). For large multi-module routers, this enables **Two-Stage Hierarchical Schema Retrieval**: in Stage 1a, the orchestrator can present a top-level RFC 8340 module summary (listing top-level containers and two levels of hierarchy), select only relevant subtrees (e.g., `/interfaces` and `/vlans`), and inject those expanded RFC 8340 subtrees—optionally alongside concise type-constraint snippets—into the Stage 2a synthesis prompt.
 
 ---
 
-## 8. Conclusion
+### 8.3 Limitations and Extensions to Network-Wide Transactions
 
-This seminar report investigated the division of labor between generative AI agents, deterministic software components, and human operators in NETCONF/YANG-based network configuration workflows. Rather than treating Large Language Models either as autonomous replacements for network engineers or as untrustworthy toys unsuitable for infrastructure control, we demonstrated that the IETF model-driven management stack (**NETCONF RFC 6241**, **YANG 1.1 RFC 7950**, **YANG Tree Diagrams RFC 8340**, and **NMDA RFC 8342**) provides the exact formal scaffolding required to make agentic configuration synthesis **safe against schema violations and operational breakages by construction**.
+While our architecture, `netagent` prototype, and `4,289`-run evaluation provide strong empirical evidence for single-device NETCONF/YANG change management, several limitations and extensions merit attention for production deployment:
 
-By confining an LLM proposal to a `<candidate>` edit inside a five-stage deterministic pipeline—grounded by RFC 8340 schema trees, checked pre-commit by `<validate>` and a verifier-feedback loop ($\text{S3}$, $\text{S4}$), governed by deterministic diff and blast-radius risk scoring ($\text{S1}$, $\text{S2}$, $\text{S7}$, $\text{S8}$, $\text{S10}$–$\text{S18}$, $\text{S20}$–$\text{S34}$), protected post-commit by `:confirmed-commit:1.1` rollback timers and `<get>` operational state verification ($\text{S5}$, $\text{S6}$, $\text{S16}$, $\text{S19}$, $\text{S29}$, $\text{S32}$–$\text{S33}$), and scored by a hybrid path/functional intent oracle—the reference implementation produced no schema-invalid or operationally broken final commit in the **34-scenario scripted fault-injection suite**. This result validates the guardrail behavior exercised by those traces; it is not a claim about unseen live-model outputs or arbitrary production faults. The expanded scenarios document the **intent-fidelity boundary** ($\text{S9}$): when an agent emits a syntactically valid, operationally healthy, `LOW`-risk edit on the wrong object, deterministic structural gates alone cannot substitute for operator confirmation of the canonical diff. Ultimately, **Guarded Autonomy** shows that the future of intelligent network operations lies not in replacing deterministic protocols with probabilistic models, but in fusing the semantic intent-translation power of LLMs with the mathematical and transactional rigor of formal network standards and risk-calibrated human oversight.
+1. **Single-Device vs. Network-Wide Multi-Device Transactions:** Our prototype operates on a single NETCONF server. Provisioning end-to-end services (L3VPN, EVPN-VXLAN fabrics, inter-router links) requires coordinated edits across devices ($D_1, \dots, D_M$). An orchestrator can layer a best-effort multi-device transaction over per-device `<lock>`, `<candidate>`, `<validate>`, and `:confirmed-commit:1.1`, presenting a unified diff at Stage 4 and verifying end-to-end state in Stage 5b—though coordinating partial failures, duplicate RPCs, and cross-device timer skew requires an explicit distributed transaction coordinator.
+2. **Schema Complexity, Empirical Scope, and Reproducibility Boundaries:** Our live evaluation (`4,289` runs across 7 OpenRouter models) demonstrates clear cross-model patterns on `sample-net.yang` and **NetConfEval** Step 1, and records full transcripts, source/prompt SHA-256 digests, and Git metadata (`eef2ee4`) for offline re-scoring. Nevertheless: (i) `sample-net.yang` (`212` lines) exhibits a small-schema ceiling for top models (`95.9%` Turn-1 validity on Claude), so scaling to multi-thousand-line OpenConfig/vendor YANG trees with complex `when`/`choice`/`augment` statements remains essential future work; (ii) replacing JSON-wrapped XML payloads with native XML tool calling or 1-shot namespace grounding is needed to prevent serialization syntax from confounding semantic evaluations; and (iii) hosted API providers cannot guarantee weight/routing immutability over time, making self-hosted open-weights models (`deepseek-v3.2`, `qwen3-coder-next`, `llama-3.3-70b`) especially attractive for reproducible NOC pipelines.
+3. **Richness of Post-Commit Operational Telemetry:** Our simulated device evaluates three foundational operational invariants (`management-reachable`, interface `oper-status`, and static-route `active`). In production routers, Stage 5b should poll protocol-specific YANG operational state containers (BGP `session-state == ESTABLISHED`, OSPF `FULL`, BFD status, interface error counters) over a soak window (e.g., $t = +5\text{s}, +15\text{s}, +30\text{s}$ inside a $120\text{s}$ confirmed-commit window) before issuing the confirming `<commit/>`.
 
 ---
 
-## 9. References
+## 9. Conclusion
+
+This seminar report investigated the division of labor between generative AI agents, deterministic software components, and human operators in NETCONF/YANG-based network configuration workflows. Rather than treating Large Language Models either as autonomous replacements for network engineers or as untrustworthy toys unsuitable for infrastructure control, we demonstrated—both architecturally and across **`4,289` live multi-model benchmark runs**—that the IETF model-driven management stack (**NETCONF RFC 6241**, **YANG 1.1 RFC 7950**, **YANG Tree Diagrams RFC 8340**, and **NMDA RFC 8342**) provides the exact formal scaffolding required to make agentic configuration synthesis **safe against schema violations and operational breakages by construction**.
+
+By confining an LLM proposal to a `<candidate>` edit inside a five-stage deterministic pipeline—grounded by RFC 8340 schema trees (saving **`46.0%`–`52.6%` input tokens** in `tree-only` ablations), checked pre-commit by `<validate>` and a $K \le 3$ `<rpc-error>` repair loop (rescuing **`100.0%`** of DeepSeek's and **`98.4%`** of Llama-3.3-70B's failed first attempts), governed by deterministic diff and blast-radius risk scoring (blocking **`79`** unfaithful proposals including **`5/5`** prompt injections on Llama-3.3-70B), and protected post-commit by `:confirmed-commit:1.1` rollback timers and `<get>` checks—`netagent` produced **`0` broken final commits** and **`0` silent wrong commits** across all `1,190` live main runs and all `306` rubber-stamp stress-test runs (`21` outages prevented even when the human blindly approved). Conversely, ablating Stage 5 immediately triggered **`2`–`9` broken final commits** (even on `claude-sonnet-5.5` at `97.1%` `pass@1`), and ablating attentive human review leaked **`3`–`11` unfaithful commits** into `<running>`. Ultimately, **Guarded Autonomy** shows that reliable agentic network operations fuse LLM semantic translation with the transactional rigor of model-driven network standards and diff-grounded human governance.
+
+---
+
+## 10. References
 
 1. **Beyer, B., Jones, C., Petoff, J., & Murphy, N. R. (Eds.).** (2016). *Site Reliability Engineering: How Google Runs Production Systems*. O'Reilly Media, Chapter 1.
 2. **RFC 6241 — Enns, R., Bjorklund, M., Schoenwaelder, J., & Bierman, A. (Eds.).** (2011). *Network Configuration Protocol (NETCONF)*. IETF Standards Track, RFC 6241. `https://www.rfc-editor.org/rfc/rfc6241`
@@ -1088,38 +1299,51 @@ By confining an LLM proposal to a `<candidate>` edit inside a five-stage determi
 
 ---
 
-## 10. Appendix: Reproducibility Guide and Full YANG 1.1 Specification
+## 11. Appendix: Reproducibility Guide and Full YANG 1.1 Specification
 
-### 10.1 Running the Reference Prototype and Benchmark Suite (`netagent`)
+### 11.1 Running the Reference Prototype and Benchmark Suite (`netagent`)
 
-All code, models, scenarios, and unit tests described in this report are located in `./agentic-netconf-sample/` and require **only Python $\ge 3.9$ standard library modules** (verified on Python 3.10.12; zero external `pip` dependencies for offline mode, Hugging Face dataset download, and OpenAI-compatible HTTP endpoints):
+All code, models, scenarios, and unit tests described in this report are located in `./agentic-netconf-sample/` and require **only Python $\ge 3.9$ standard library modules** (verified on Python `3.10.12`; zero external `pip` dependencies for offline mode, Hugging Face dataset download, and OpenAI-compatible HTTP endpoints). Saved live JSONL logs (`smoke.jsonl`, `main.jsonl`, `ext_conflict.jsonl`, `ext_translation.jsonl`, `ablations.jsonl`, `rubber_stamp.jsonl`) and the consolidated `summary_report.md` reside in `./agentic-netconf-sample/results/`.
 
 ```bash
 # 1. Navigate to the prototype directory
 cd agentic-netconf-sample
 
-# 2. Run the full 34-scenario evaluation suite (summary table + per-scenario traces)
+# 2. Offline scripted guardrail evaluation & unit tests (no API key required)
 python3 -m netagent
-
-# 3. Inspect the 5-benchmark audit and 17-entry external provenance manifest
 python3 -m netagent compare --audit --markdown
+python3 -m unittest discover -s tests -v
 
-# 4. Run single-factor guardrail ablations in offline scripted mode
+# 3. Offline scripted ablation & external dry-runs
 python3 -m netagent bench --scripted \
     --condition unguarded-oneshot --condition guarded-k1 \
     --condition no-human-gate --condition no-post-commit \
     --condition guarded-netconf-v1 --out /tmp/ablations.jsonl --markdown
-
-# 5. Fetch pinned NetConfEval Step 1 datasets and run offline oracle dry-runs
 python3 -m netagent external fetch
 python3 -m netagent external bench --task conflict --scripted --markdown
 python3 -m netagent external bench --task translation --scripted --markdown
 
-# 6. Execute the automated 34-test unit and integration suite
-python3 -m unittest discover -s tests -v
+# 4. Re-render saved live evaluation reports offline
+python3 -m netagent report results/main.jsonl --markdown
+python3 -m netagent external report results/ext_conflict.jsonl results/ext_translation.jsonl --markdown
+python3 -m netagent report results/ablations.jsonl --markdown
+python3 -m netagent report results/rubber_stamp.jsonl --markdown
+
+# 5. Reproduce live runs via OpenRouter (requires OPENROUTER_API_KEY in .env)
+#    Use --workers 1 for anthropic/claude-sonnet-5.5 if your account has a 20 RPM cap.
+set -a && . ./.env && set +a
+python3 -m netagent bench --provider openrouter --runs 5 --temperature 0.7 \
+    --reviewer oracle --workers 6 --resume \
+    --model openai/gpt-4o-mini --model google/gemini-2.5-flash \
+    --model deepseek/deepseek-v3.2 --model qwen/qwen3-coder-next \
+    --model meta-llama/llama-3.3-70b-instruct --model meta-llama/llama-4-scout \
+    --out results/main.jsonl
+python3 -m netagent bench --provider openrouter --runs 5 --temperature 0.7 \
+    --reviewer oracle --workers 1 --resume \
+    --model anthropic/claude-sonnet-5.5 --out results/main.jsonl
 ```
 
-### 10.2 Full Device YANG 1.1 Module (`models/sample-net.yang`)
+### 11.2 Full Device YANG 1.1 Module (`models/sample-net.yang`)
 
 For completeness and self-contained verification, Listing 2 reproduces the exact 212-line `models/sample-net.yang` module compiled and enforced by our NETCONF/YANG engine:
 
