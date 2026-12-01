@@ -245,7 +245,7 @@ def fig2_gate_decomposition(main_recs: list[dict]) -> None:
     repair_sub_pct = {}
 
     err_keys = [
-        ("G0_json", "G0 JSON escaping", "#475569"),
+        ("G0_json", "G0 JSON format/parse", "#475569"),
         ("G1_ns_or_root", "G1 XML ns/root", CRIMSON),
         ("G1_other_xml", "G1 other XML", "#F97316"),
         ("G2_ns", "G2 unknown-namespace", AMBER),
@@ -304,7 +304,7 @@ def fig2_gate_decomposition(main_recs: list[dict]) -> None:
     for bar, v in zip(b1, first_valid_pct):
         ax1.text(v + 1.2, bar.get_y() + bar.get_height() / 2, f"{v:.1f}%", va="center", fontsize=7.8, color=SLATE)
     for bar, v, m in zip(b2, after_repair_pct, models):
-        suffix = f" ({repair_sub_pct[m]:.0f}% rep.)" if m in ("deepseek/deepseek-v3.2", "meta-llama/llama-3.3-70b-instruct") else ""
+        suffix = f" ({repair_sub_pct[m]:.0f}% cond.)" if m in ("deepseek/deepseek-v3.2", "meta-llama/llama-3.3-70b-instruct") else ""
         ax1.text(
             v + 1.2,
             bar.get_y() + bar.get_height() / 2,
@@ -317,7 +317,7 @@ def fig2_gate_decomposition(main_recs: list[dict]) -> None:
 
     ax1.set_yticks(y)
     ax1.set_yticklabels([SHORT_NAME[m] for m in models])
-    ax1.set_xlim(0, 144)
+    ax1.set_xlim(0, 150)
     ax1.set_xlabel("% of Non-First-Turn-Abort Proposals Valid")
     ax1.set_title("(a) Stage 2a First-Turn vs. Stage 2b Repair", pad=22)
     ax1.legend(
@@ -507,8 +507,8 @@ def fig4_ablations_safety(abl_recs: list[dict]) -> None:
             ax2.text(bar.get_x() + bar.get_width() / 2, val + 0.45, f"{val}", ha="center", fontsize=8.2,
                      color="#B45309", fontweight="bold")
 
-    ax2.annotate("Zero broken or silent\ncommits whenever Stage 4\n& Stage 5 are active",
-                 xy=(1.5, 0.3), xytext=(0.15, 11.8),
+    ax2.annotate("Zero broken or silent\ncommits when Stage 4 (oracle)\n& Stage 5 are active",
+                 xy=(1.5, 0.3), xytext=(0.08, 11.8),
                  arrowprops=dict(arrowstyle="->", color=TEAL, lw=1.0),
                  fontsize=7.8, color=DARK_TEAL, fontweight="bold",
                  bbox=dict(boxstyle="round,pad=0.3", fc="#EAF5EC", ec=TEAL, lw=0.7))

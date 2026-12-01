@@ -1,0 +1,93 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{akzent}{HTML}{12706F}
+\definecolor{hinweis}{HTML}{5A6570}
+
+\titleformat{\section}{\large\bfseries\color{akzent}}{}{0em}{}
+\titlespacing*{\section}{0pt}{1.0em}{0.3em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.35em}
+\pagestyle{plain}
+
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.2em}
+
+\usepackage{needspace}
+\usepackage{etoolbox}
+\newcommand{\goal}[1]{{\itshape\color{hinweis}Goal: #1}\par\nopagebreak}
+\pretocmd{\section}{\needspace{6\baselineskip}}{}{}
+\newcommand{\transition}[1]{\par{\small\color{akzent}$\rightarrow$ \textit{Transition:} #1}\par}
+
+\begin{document}
+
+{\small\color{hinweis}Seminar ``Applied Agentic AI: Network Management as a Case Study'' \textperiodcentered{} Winter Semester 2026/27}
+
+\vspace{0.2em}
+{\LARGE\bfseries Outline of the Introduction}\par\smallskip
+{\large\bfseries\color{akzent} Topic 4}\par\smallskip
+{\small Thanh Tung Tran (3414858) \hfill Advisor: Prof.\ Dr.\ Andreas M\"ader}
+
+\par\noindent\rule{\linewidth}{0.5pt}
+
+% ----------------------------------------------------------------------------
+\section{A. Motivation}
+\begin{itemize}
+    \item Configuration changes, not hardware failures, cause most outages (approx.\ 70\% according to Google SRE).
+    \item Example: a simple ticket (``create VLAN 300 on \texttt{eth2}'') executed via CLI line by line can lock out the operator and is hard to roll back.
+    \item NETCONF/YANG offer a safer alternative: schema validation, a \texttt{candidate} datastore, and confirmed commits with automatic rollback.
+    \item LLMs could translate operator intent into such configurations and lower the expertise barrier.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{B. Problem Statement}
+\begin{itemize}
+    \item LLMs hallucinate schema elements and violate value ranges.
+    \item They break cross-references in the model (e.g., \texttt{leafref} to a non-existent VLAN, missing \texttt{must} co-requirements).
+    \item Some changes are schema-valid but still break the network (unreachable next-hop, disabling the management interface).
+    \item Research question: \emph{Which steps of a NETCONF/YANG change workflow can an AI agent perform reliably, and which must remain deterministic or require human approval?}
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{C. Focus of the Paper}
+\begin{itemize}
+    \item Thesis: NETCONF/YANG already provide the needed guardrails if the LLM is restricted to proposing edits on a locked \texttt{candidate} datastore and never commits by itself.
+    \item Examined along the seminar's four dimensions: capabilities, knowledge, verification, responsibility.
+    \item Scope: single-device workflows on a small YANG model; not CLI translation, RESTCONF, or multi-device transactions.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{D. Related Approaches}
+\begin{itemize}
+    \item Verifier-guided synthesis (Verified Prompt Programming, Cornetto): LLM plus external verifier for CLI configurations.
+    \item Benchmarks (NetConfEval, NetLLMBench, Holl\'osi et al.): measure generation quality, mostly one-shot.
+    \item Gap: none of them use NETCONF's transactional features (locking, validation feedback, confirmed commit) or include a human approval step.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{E. Contribution}
+\begin{itemize}
+    \item First, a five-stage pipeline that assigns each workflow step to the LLM, deterministic code, or a human.
+    \item Second, a prototype (\texttt{netagent}) with a simulated NETCONF device and 34 test scenarios.
+    \item Third, an evaluation with seven LLMs showing which guardrails are actually needed (e.g., post-commit checks prevent broken commits, human review catches wrong edits).
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{F. Outline}
+\begin{itemize}
+    \item Section 2: background on NETCONF, YANG, and NMDA.
+    \item Section 3: related work and failure types of LLMs.
+    \item Sections 4--5: architecture and prototype.
+    \item Sections 6--7: scripted scenarios and live evaluation.
+    \item Sections 8--9: discussion, limitations, and conclusion.
+\end{itemize}
+
+\end{document}
