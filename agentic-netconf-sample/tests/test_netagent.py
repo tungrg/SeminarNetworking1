@@ -36,6 +36,7 @@ from netagent.datatree import (
 from netagent.device import Clock, NetconfDevice
 from netagent.bench import (
     _benchmark_signature,
+    load_records,
     render_report,
     run_one,
     score_run,
@@ -506,6 +507,12 @@ class TestOracle(unittest.TestCase):
         r_fail = dict(r_pass, run=2, faithful=False)
         self.assertTrue(task_passed(r_pass))
         self.assertFalse(task_passed(r_fail))
+        retry_error = dict(r_pass, error="provider unavailable", behaviour="error")
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / "resumed.jsonl"
+            rows = [retry_error, r_pass, retry_error, r_fail]
+            log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            self.assertEqual(load_records([log]), [r_pass, r_fail])
         sm = summarize_model([r_pass, r_fail])
         self.assertEqual(sm["task pass@1"], " 50.0% (1/2)")
         self.assertEqual(sm["scenario pass^k (all runs pass)"], "  0.0% (0/1) (k=2)")
@@ -760,6 +767,9 @@ class TestExternalNetConfEval(unittest.TestCase):
                 "loadbalancing": {},
             },
         })
+        fractional = json.loads(good_raw)
+        fractional["result"]["loadbalancing"] = {"(paris,100.0.4.0/24)": 2.9}
+        self.assertTrue(score_translation_response(row, json.dumps(fractional))["format_error"])
         res_ok = score_translation_response(row, good_raw)
         self.assertTrue(res_ok["exact_match"])
         self.assertEqual(res_ok["policy_f1"], 1.0)

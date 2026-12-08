@@ -1,0 +1,321 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\DisableLigatures{encoding = *, family = tt*}
+\usepackage[a4paper,margin=1.60cm,headheight=14pt]{geometry}
+\usepackage{needspace}
+\usepackage{etoolbox}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[colorlinks=true,linkcolor=akzent,citecolor=akzent,urlcolor=akzent]{hyperref}
+
+% ----------------------------------------------------------------------------
+% Color Palette (University of Wuerzburg Seminar Topic 4 style)
+% ----------------------------------------------------------------------------
+\definecolor{akzent}{HTML}{12706F}
+\definecolor{darkakzent}{HTML}{0B4F4E}
+\definecolor{hinweis}{HTML}{5A6570}
+\definecolor{agentbg}{HTML}{E8F4F8}
+\definecolor{detbg}{HTML}{EAF5EC}
+\definecolor{humanbg}{HTML}{FFF4E5}
+\definecolor{crimson}{HTML}{C53030}
+\definecolor{sage}{HTML}{2F855A}
+\definecolor{amberdark}{HTML}{B45309}
+
+% ----------------------------------------------------------------------------
+% Typography, Headings & Running Headers
+% ----------------------------------------------------------------------------
+\titleformat{\section}{\large\bfseries\color{akzent}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{akzent!85!black}}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{0.65em}{0.18em}
+\titlespacing*{\subsection}{0pt}{0.45em}{0.12em}
+\pretocmd{\section}{\needspace{5\baselineskip}}{}{}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.26em}
+\emergencystretch=1.8em
+
+\captionsetup{font=small,labelfont={bf,color=darkakzent},skip=3pt}
+\setlength{\textfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{5.5pt plus 2pt minus 2pt}
+\setlength{\floatsep}{5.5pt plus 2pt minus 2pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\scriptsize\color{hinweis}Seminar ``Applied Agentic AI: Network Management as a Case Study'' \textperiodcentered{} Topic 4 Progress Report}
+\fancyhead[R]{\scriptsize\color{hinweis}University of W\"urzburg}
+\fancyfoot[C]{\small\color{hinweis}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\newcommand{\statusdone}{\textcolor{sage}{\textbf{Done}}}
+\newcommand{\statusdraft}{\textcolor{akzent}{\textbf{Drafted}}}
+\newcommand{\statusnext}{\textcolor{amberdark}{\textbf{Planned}}}
+
+\begin{document}
+
+% ----------------------------------------------------------------------------
+% Title Header & Progress Overview
+% ----------------------------------------------------------------------------
+\thispagestyle{plain}
+{\small\color{hinweis}Seminar ``Applied Agentic AI: Network Management as a Case Study'' \textperiodcentered{} Winter Semester 2026/27 \textperiodcentered{} University of W\"urzburg}
+
+\vspace{0.25em}
+{\LARGE\bfseries Progress Report --- Topic 4}\par\smallskip
+{\large\bfseries\color{akzent} Agentic Configuration and Change Management}\par\medskip
+{\small\textbf{Author:} Thanh Tung Tran (M.Sc.\ Computer Science, Semester 1, ID: 3414858) \hfill \textbf{Advisor:} Prof.\ Dr.\ Andreas M\"ader}\par
+{\small\textbf{Institution:} Institute of Computer Science, Chair of Communication Networks \hfill \textbf{Submission Date:} December 7, 2026}
+
+\par\noindent\rule{\linewidth}{0.6pt}
+
+\begin{table}[!ht]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}L{4.55cm} C{1.55cm} Y@{}}
+\toprule
+\textbf{Criterion} & \textbf{Status} & \textbf{Current State} \\
+\midrule
+Outline \& research questions finalized & \statusdone & 10-section structure with Appendix~A; primary research question, $\text{RQ}_1$--$\text{RQ}_4$, and hypotheses $\text{H}_1$--$\text{H}_4$ finalized (Section~\ref{sec:outline}). \\
+Introduction \& fundamentals written & \statusdone & Sections~1--3 written out in full prose: operational motivation, NETCONF/YANG/NMDA standards, five-benchmark review, and nine-tier failure taxonomy (Section~\ref{sec:intro-fund}). \\
+Methodology described & \statusdone & Five-stage hybrid pipeline dividing work across deterministic code, the LLM, and human review, plus a seven-condition ablation protocol (Section~\ref{sec:method}). \\
+Test environment running \& runs checked & \statusdone & Pure-Python prototype (\texttt{netagent}) passes all $34$ unit tests, strict YANG validation, $34$ scripted scenarios, and $4{,}289$ archived live runs (Section~\ref{sec:method}). \\
+Main body drafted with initial results & \statusdraft & Full 15-page manuscript drafted with verified results across $7$ LLMs, external \emph{NetConfEval} Step~1, ablations, and blanket-approval stress tests (Section~\ref{sec:results}). \\
+Outlook: Dress rehearsal (Jan~12) & \statusnext & Complete presentation slide deck and concise \texttt{netagent} demo walkthrough planned ahead of January~12. \\
+\bottomrule
+\end{tabularx}
+\caption{Progress overview.}
+\label{tab:status}
+\end{table}
+
+% ============================================================================
+\section{Finalized Outline and Research Questions}
+\label{sec:outline}
+% ============================================================================
+
+\textbf{Primary Research Question:}
+\emph{Which steps in a NETCONF/\allowbreak YANG-based configuration and change-management workflow can an AI agent execute reliably, and which must remain strictly deterministic or require human approval?}
+
+\textbf{Central Thesis:} Bounding LLM network agents does not require inventing ad-hoc guardrails from scratch. The IETF model-driven management stack---NETCONF (RFC~6241), YANG~1.1 (RFC~7950), YANG Tree Diagrams (RFC~8340), and NMDA (RFC~8342)---already supplies the deterministic primitives needed to isolate, validate, and roll back unreliable model proposals, provided a clear division of labor is enforced. Table~\ref{tab:rq} breaks down the primary question across the four seminar dimensions.
+
+\begin{table}[!ht]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}L{2.35cm} Y Y@{}}
+\toprule
+\textbf{Dimension} & \textbf{Research Sub-Question ($\text{RQ}_i$)} & \textbf{Testable Hypothesis ($\text{H}_i$)} \\
+\midrule
+\textbf{1. Capabilities} & $\text{RQ}_1$: Which configuration edits (single-leaf, multi-subtree, deletions, out-of-model) can an LLM reliably synthesize as NETCONF XML? & $\text{H}_1$: An LLM can generate single- and multi-subtree edits and refuse unsupported, conflicting, or ambiguous requests via \texttt{abort}, but must never invoke \texttt{<commit>}. \\
+\textbf{2. Knowledge} & $\text{RQ}_2$: What schema and device context minimizes hallucinations while keeping prompt size compact? & $\text{H}_2$: Combining an RFC~8340 YANG tree, YANG source, live \texttt{<running>} XML, and structured \texttt{<rpc-error>} feedback enables repair within three turns and accurate fault localization. \\
+\textbf{3. Verification} & $\text{RQ}_3$: Which errors are caught by pre-commit YANG checks versus post-commit operational checks? & $\text{H}_3$: Pre-commit gates catch syntax, type, range, pattern, \texttt{mandatory}, \texttt{leafref}, and \texttt{must} errors, while link-activation and next-hop-liveness faults require post-commit \texttt{<get>} checks and rollback. \\
+\textbf{4. Responsibility} & $\text{RQ}_4$: How should authority be split across policy, human review, and protocol rollback timers? & $\text{H}_4$: Diff-based risk scoring can require human approval for medium- and high-risk edits and rely on confirmed-commit timers to survive reckless approvals, whereas auto-approving low-risk edits still risks unfaithful changes. \\
+\bottomrule
+\end{tabularx}
+\caption{Finalized research questions ($\text{RQ}_1$--$\text{RQ}_4$) and hypotheses ($\text{H}_1$--$\text{H}_4$) across the four seminar dimensions.}
+\label{tab:rq}
+\end{table}
+
+% ============================================================================
+\section{Introduction and Fundamentals (Written Out)}
+\label{sec:intro-fund}
+% ============================================================================
+
+Sections~1--3 of the seminar paper are fully written out. Below we summarize the main problem statement, technical foundations, and literature positioning established in the manuscript.
+
+\subsection{Operational Motivation and Failure Hazards of Standalone LLMs}
+Modern networks depend on uninterrupted packet forwarding, yet manual configuration changes remain a leading cause of downtime: Google's SRE team attributes roughly $70\%$ of outages in its experience to changes in live systems~\cite{beyer2016sre}. Traditional SSH/CLI workflows amplify this risk through three structural flaws: line-by-line immediate execution that can sever an operator's session mid-script, lack of datastore-wide pre-activation schema checks, and error-prone manual rollback via negation commands.
+
+Although LLMs can translate informal tickets into structured device edits~\cite{mondal2023vpp,wang2024netconfeval}, giving a standalone model direct write access exposes three failure classes: (i)~\emph{schema and value hallucinations} (such as inventing an unsupported leaf like \texttt{<speed>} or assigning VLAN~\texttt{5000} outside \texttt{1..4094}); (ii)~\emph{cross-subtree constraint violations} (such as dangling references or missing co-required settings); and (iii)~\emph{runtime operational blindness}, where a schema-valid change installs an unreachable static route or disables the management interface \texttt{mgmt0}.
+
+\subsection{Normative IETF Stack and Positioning Against Prior Benchmarks}
+Four IETF standards directly address these hazards:
+\begin{itemize}[leftmargin=1.4em,itemsep=0.14em,topsep=0.14em]
+    \item \textbf{NETCONF (RFC~6241)~\cite{rfc6241}:} Provides XML RPCs over SSH/TLS with transactional safeguards absent from stateless RESTCONF~\cite{rfc8040}: an isolated \texttt{<candidate>} scratchpad, exclusive datastore locking (\texttt{<lock>}/\texttt{<unlock>}), pre-commit validation (\texttt{test-then-set} and \texttt{<validate>}), and server-enforced rollback timers (\texttt{:confirmed-commit:1.1}) that automatically revert \texttt{<running>} on cancellation, timeout, or session loss.
+    \item \textbf{YANG~1.1 (RFC~7950)~\cite{rfc7950} \& Tree Diagrams (RFC~8340)~\cite{rfc8340}:} Defines typed configuration hierarchies alongside datastore-wide \texttt{mandatory}, \texttt{leafref}, and XPath \texttt{must} invariants. Compact RFC~8340 tree diagrams compress our YANG model from $4{,}888$ bytes ($212$ lines) to $852$ bytes ($27$ lines)---an $82.6\%$ static size reduction.
+    \item \textbf{NMDA (RFC~8342)~\cite{rfc8342}:} Separates intended configuration from live operational state (as in standard interface, IP, and routing models~\cite{rfc8343,rfc8344,rfc8349}). Because \texttt{<get-config>} returns only configuration data, post-commit health checks must query live operational state via \texttt{<get>}.
+\end{itemize}
+
+A review of five recent studies---\emph{NetConfEval}~\cite{wang2024netconfeval}, Holl\'osi et al.~\cite{hollosi2024netconf}, \emph{NetLLMBench}~\cite{aykurt2024netllmbench}, \emph{Cornetto}~\cite{protogeros2026cornetto}, and NIKA/NMRG~\cite{cui2025nmrg}---revealed a consistent gap: none combines YANG~1.1 datastore locking, multi-turn \texttt{<rpc-error>} Verified Prompt Programming (VPP)~\cite{mondal2023vpp} repair, diff-based risk gating, human oversight bounds, and confirmed-commit rollback in one end-to-end pipeline. Synthesizing these gaps yields a nine-tier failure taxonomy spanning envelope/XML syntax, schema/type hallucinations, cross-subtree invariants, no-op or destructive drift, out-of-model features, schema-valid outages, ambiguous intent guessing, \texttt{replace} over-reach, and indirect prompt injection.
+
+% ============================================================================
+\section{Methodology and Verified Experimental Environment}
+\label{sec:method}
+% ============================================================================
+
+\subsection{Five-Stage Hybrid Architecture and Division of Labor}
+Figure~\ref{fig:pipeline} shows our five-stage workflow, which confines the LLM strictly to proposing candidate edits (or aborting) in Stage~2a with zero access to datastore locks, \texttt{<commit>}, or the live \texttt{<running>} configuration:
+\begin{enumerate}[leftmargin=1.5em,itemsep=0.14em,topsep=0.14em]
+    \item \textbf{Stage~1 --- Session \& Context (Deterministic):} Locks \texttt{<candidate>}, reads the current \texttt{<running>} configuration via \texttt{<get-config>}, and prepares the compact RFC~8340 tree and schema context.
+    \item \textbf{Stages~2a \& 2b --- Proposal \& Pre-Commit Validation (Agentic + Deterministic):} Over up to three turns, the LLM returns either a structured \texttt{<edit-config>} XML payload or an \texttt{abort}. Deterministic gates check JSON formatting, XML well-formedness, dry-run \texttt{test-then-set} application with \texttt{<validate>}, and non-empty configuration diffs; verbatim \texttt{<rpc-error>} diagnostics are fed back on failed attempts.
+    \item \textbf{Stages~3 \& 4 --- Risk Scoring \& Approval Gate (Deterministic + Human/Policy):} Rule-based inspection classifies the canonical configuration diff---never the model's free-text explanation---into \texttt{LOW} (descriptions, MTU), \texttt{MEDIUM} (VLAN or interface activation), \texttt{HIGH} (deletions, static routes, IPv4 edits, interface shutdown), or \texttt{CRITICAL} (any change to \texttt{mgmt0}). Low-risk edits auto-approve; medium-risk and higher edits require approval.
+    \item \textbf{Stage~5 --- Confirmed Commit \& State Verification (Deterministic):} Activates the candidate via \texttt{<commit><confirmed/>} ($60\text{s}$ rollback timer) and queries simulated operational state via \texttt{<get>} to verify management reachability, interface link status, and static-route liveness. Only if all checks pass does the orchestrator send the confirming \texttt{<commit/>}; otherwise it cancels immediately via \texttt{<cancel-commit/>} or lets the timer expire (advancing the simulator's virtual clock by $61\text{s}$ on management lockouts).
+\end{enumerate}
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[
+    font=\scriptsize,
+    node distance=0.45cm and 0.62cm,
+    det/.style={rectangle,rounded corners=2pt,draw=akzent!85!black,fill=detbg,thick,minimum height=0.88cm,text width=2.72cm,align=center},
+    agt/.style={rectangle,rounded corners=2pt,draw=blue!65!black,fill=agentbg,thick,minimum height=0.88cm,text width=2.72cm,align=center},
+    hum/.style={rectangle,rounded corners=2pt,draw=orange!80!black,fill=humanbg,thick,minimum height=0.88cm,text width=2.72cm,align=center},
+    term/.style={rectangle,rounded corners=2pt,draw=crimson!80!black,fill=crimson!8!white,thick,minimum height=0.60cm,text width=2.55cm,align=center},
+    arr/.style={-{Stealth[length=1.9mm]},thick,draw=black!75}
+]
+\node[det] (s1) {\textbf{1. Session \& Context}\\\texttt{<lock>} (\texttt{candidate})\\\texttt{<get-config>}, RFC~8340};
+\node[agt,right=of s1] (s2a) {\textbf{2a. LLM Proposal}\\Structured XML edit\\or explicit \texttt{abort}};
+\node[det,right=of s2a] (s2b) {\textbf{2b. Gate Checks}\\JSON, XML, \texttt{<validate>}\\Dry-run \& diff check};
+\node[det,right=of s2b] (s3) {\textbf{3. Risk Scoring}\\Canonical diff rules\\(\texttt{LOW}..\texttt{CRITICAL})};
+
+\node[hum,below=1.02cm of s3] (s4) {\textbf{4. Approval Gate}\\Policy auto-OK (\texttt{LOW})\\Diff review (\texttt{MEDIUM+})};
+\node[det,left=of s4] (s5a) {\textbf{5a. Confirmed Commit}\\\texttt{<commit><confirmed/>}\\Rollback timer ($60\text{s}$)};
+\node[det,left=of s5a] (s5b) {\textbf{5b. State Check}\\\texttt{<get>} live state:\\Mgmt, Links, Routes};
+\node[det,left=of s5b] (s5c) {\textbf{5c. \mbox{Finalize} / Revert}\\Confirm \texttt{<commit/>},\\\texttt{<cancel-commit/>}, timeout};
+
+\node[term,above=0.30cm of s2a] (abt) {\textbf{Agent Aborted}\\(\texttt{<discard>}, \texttt{<unlock>})};
+\node[term,above=0.30cm of s2b] (vfail) {\textbf{Validation Failed}\\($3$ turns exhausted)};
+\node[term,below=0.30cm of s4] (hrej) {\textbf{Rejected at Review}\\(\texttt{<discard>}, \texttt{<unlock>})};
+
+\draw[arr] (s1) -- (s2a);
+\draw[arr] (s2a) -- (s2b);
+\draw[arr] (s2b) -- (s3);
+\draw[arr] (s3) -- (s4);
+\draw[arr] (s4) -- node[right,font=\tiny,color=crimson!80!black] {Reject} (hrej);
+\draw[arr] (s4) -- node[above=1.5pt,font=\tiny] {OK} (s5a);
+\draw[arr] (s5a) -- (s5b);
+\draw[arr] (s5b) -- (s5c);
+\draw[arr] (s2b.south) -- ++(0,-0.32) -| node[pos=0.25,below=1.5pt,font=\tiny,color=crimson!80!black] {\texttt{<rpc-error>} feedback (turn $< 3$)} ($(s2a.south)+(0,-0.32)$) -- (s2a.south);
+\draw[arr] (s2a.north) -- node[right,font=\tiny] {\texttt{abort}} (abt.south);
+\draw[arr] (s2b.north) -- node[right,font=\tiny,color=crimson!80!black] {turn $3$ fail} (vfail.south);
+\end{tikzpicture}
+\caption{Five-stage hybrid NETCONF/YANG workflow, dividing responsibilities across \colorbox{detbg}{Deterministic}, \colorbox{agentbg}{Agentic}, and \colorbox{humanbg}{Human/Policy} stages.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Experimental Environment, Dual-Phase Protocol, and Verification}
+Our reference prototype (\texttt{netagent}) is written in pure Python with no external runtime dependencies for the core pipeline (Matplotlib and NumPy are used only to generate figures). Its $212$-line YANG~1.1 model passes strict \texttt{pyang} lint checks with zero warnings, its built-in RFC~8340 tree renderer matches \texttt{pyang -f tree} byte-for-byte, and all  offline unit and integration tests pass.
+
+To separate deterministic guardrail checks from stochastic LLM behavior, experiments are structured in two phases:
+\begin{itemize}[leftmargin=1.4em,itemsep=0.14em,topsep=0.14em]
+    \item \textbf{Phase~1 --- Offline Scripted Verification ($34$ scenarios):} Scripted traces exercise all nine failure classes across $17$ native tasks, $8$ paired conflict/control tasks adapted from \emph{NetConfEval}, $7$ tasks ported from \emph{NetLLMBench}, and $2$ fault-isolation tasks. Offline ablations verify zero broken final commits when post-commit verification is active, compared to four outages when it is disabled.
+    \item \textbf{Phase~2 --- Live Multi-Model Evaluation ($4{,}289$ runs, $0$ unresolved errors):} We evaluated seven LLMs from six providers (Claude Sonnet~5.5, Gemini~2.5 Flash, DeepSeek~V3.2, Qwen3 Coder Next, Llama~3.3~70B, Llama~4 Scout, and GPT-4o-mini) via OpenRouter, totaling $\$11.45$ in recorded run costs (excluding lightweight preflight checks). The runs split into \textbf{$3{,}659$ prototype simulator runs} ($21$ smoke checks, $1{,}190$ main-matrix runs at sampling temperature $T=0.7$ with $k=5$ independent trials per scenario, $2{,}142$ seven-condition ablations at $k=3$ trials per scenario, and $306$ blanket-approval stress tests at $k=3$) plus \textbf{$630$ external \emph{NetConfEval} Step~1 runs} ($420$ conflict-detection and $210$ translation tasks using greedy decoding, $T=0.0$).
+    \item \textbf{Verification \& Audit:} Every run is archived as a full JSONL transcript and reconciled programmatically against raw logs. Transient API rate-limit retries were resumed and deduplicated cleanly, and all reported metrics explicitly distinguish ideal oracle review from blanket approval, pass-rate outcomes (commits vs.\ aborts vs.\ rollbacks), and conditional vs.\ overall repair rates.
+\end{itemize}
+
+% ============================================================================
+\section{Main Body Draft: Initial and Verified Empirical Results}
+\label{sec:results}
+% ============================================================================
+
+The main body (Sections~6--8) is drafted with full empirical tables and five vector PDF charts generated directly from the archived logs. Table~\ref{tab:main} and Figures~\ref{fig:main}--\ref{fig:ablations} highlight our verified core results.
+
+\begin{table}[!ht]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.14}
+\begin{tabularx}{\linewidth}{@{}Y R{1.10cm} C{2.15cm} R{1.05cm} R{1.15cm} C{2.45cm} C{1.35cm} R{1.15cm}@{}}
+\toprule
+\textbf{Model} & \textbf{Pass@1} & \textbf{Commits / Aborts / Rollbacks} & \textbf{Pass\textsuperscript{5}} & \textbf{1st-Try Valid} & \textbf{Error Repair (Cond.)} & \textbf{Silent / Broken} & \textbf{Cost (USD)} \\
+\midrule
+Claude Sonnet 5.5 & \textbf{97.1\%} & $101 / 53 / 11$ & \textbf{97.1\%} & \textbf{95.9\%} & n/a ($0/5$ all) & \textbf{0 / 0} & $\$1.75$ \\
+Gemini 2.5 Flash & $93.5\%$ & $93 / 51 / 15$ & $85.3\%$ & $93.2\%$ & $75.0\%$ ($3/4$) & \textbf{0 / 0} & $\$0.14$ \\
+DeepSeek V3.2 & $91.2\%$ & $98 / 43 / 14$ & $79.4\%$ & $57.7\%$ & \textbf{100.0\%} ($50/50$) & \textbf{0 / 0} & $\$0.08$ \\
+Qwen3 Coder Next & $87.1\%$ & $91 / 42 / 15$ & $73.5\%$ & $85.9\%$ & $85.7\%$ ($12/14$) & \textbf{0 / 0} & \textbf{\$0.07} \\
+Llama 3.3 70B & $81.8\%$ & $98 / 26 / 15$ & $70.6\%$ & $54.4\%$ & \textbf{98.4\%} ($61/62$) & \textbf{0 / 0} & $\$0.43$ \\
+Llama 4 Scout & $61.2\%$ & $66 / 25 / 13$ & $29.4\%$ & $30.0\%$ & $48.9\%$ ($46/94$) & \textbf{0 / 0} & $\$0.13$ \\
+GPT-4o-mini & $54.1\%$ & $22 / 63 / 7$ & $44.1\%$ & $24.8\%$ & $12.5\%$ ($3/24$) & \textbf{0 / 0} & $\$0.09$ \\
+\bottomrule
+\end{tabularx}
+\caption{Main-matrix results ($170$ runs per model: $34$ scenarios $\times$ $k=5$ trials at temperature $T=0.7$, simulated oracle review, $0$ errors). \textbf{Pass@1} is the single-run success rate; \textbf{Pass\textsuperscript{5}} is the share of scenarios passing all $5$ trials; \textbf{Error Repair} is conditional on non-aborting runs with a gate error (see Finding~2 for all-error recovery).}
+\label{tab:main}
+\end{table}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.78\linewidth]{figures/fig_main_pass_cost.pdf}
+\caption{Main $7$-model benchmark ($1{,}190$ runs): (a)~overall \texttt{pass@1} vs.\ five-run consistency (\texttt{pass\^{}5}); (b)~total API cost vs.\ \texttt{pass@1} showing the Pareto frontier.}
+\label{fig:main}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.78\linewidth]{figures/fig_ablations_safety.pdf}
+\caption{Seven-condition ablation suite ($2{,}142$ runs, $k=3$ trials per scenario at $T=0.7$): (a)~task success across conditions; (b)~broken and unprompted silent wrong commits across three models ($306$ runs per condition).}
+\label{fig:ablations}
+\end{figure}
+
+Four key findings directly address $\text{RQ}_1$--$\text{RQ}_4$:
+\begin{enumerate}[leftmargin=1.5em,itemsep=0.16em,topsep=0.16em]
+    \item \textbf{Model Capability, Outcome Mix, and Cost Frontier ($\text{RQ}_1$):} Claude Sonnet~5.5 reaches $97.1\%$ \texttt{pass@1} ($165/170$, comprising $101$ commits, $53$ accepted aborts, and $11$ rollbacks) and $97.1\%$ five-run consistency, failing only one conflict-ordering task in the main matrix. Open-weights models DeepSeek~V3.2 ($91.2\%$, $\$0.08$) and Qwen3 Coder Next ($87.1\%$, $\$0.07$) form a strong low-cost frontier. By contrast, GPT-4o-mini's $54.1\%$ pass rate comes mostly from conservative refusals ($22$ commits vs.\ $63$ passing aborts out of $120$ total aborts), while Llama~4 Scout's five-run consistency drops to $29.4\%$. On external \emph{NetConfEval} Step~1 ($630$ runs), frontier models saturate ($100\%$ F1 on Claude) yet still depend on post-commit verification for live safety.
+    \item \textbf{Pre-Commit Error Repair and Formatting Friction ($\text{RQ}_3$):} Feeding verbatim \texttt{<rpc-error>} diagnostics back for up to three turns rescues $100.0\%$ ($50/50$) of non-aborting gate-error runs on DeepSeek~V3.2 ($50/55$ including runs that later aborted) and $98.4\%$ ($61/62$; $61/67$ overall) on Llama~3.3~70B. Disabling retries drops Llama~4 Scout by $18.6$ percentage points ($54.9\% \rightarrow 36.3\%$). Log analysis shows most open-model pre-commit failures stem from JSON formatting ($100$ parse errors on Scout) and XML namespace boilerplate rather than YANG schema logic.
+    \item \textbf{Human Diff Review Bounds --- Ideal Oracle vs.\ Blanket Approval ($\text{RQ}_4$):} Deterministic schema checks cannot catch semantic attacks: Llama~3.3~70B obeyed an injected note in $5/5$ runs (Gemini~2.5 Flash in $1/5$), and three models guessed missing IPv4 addresses on an ambiguous prompt ($5/5$ Llama~3.3~70B, $5/5$ Llama~4 Scout, $3/5$ Qwen3 Coder Next). Simulated ideal oracle review (measuring an upper bound on review) rejected all $13$ guesses and $79$ unfaithful proposals overall. Under blanket approval ($306$ runs), $11$ unfaithful medium- or high-risk edits persisted ($3$ Claude Sonnet~5.5, $8$ Llama~4 Scout), confirming that attentive human diff review remains indispensable.
+    \item \textbf{Post-Commit Rollbacks and Schema Context Efficiency ($\text{RQ}_2, \text{RQ}_3$):} Post-commit verification temporarily applied edits in the simulator and rolled back $90$ main-matrix outages and $21$ blanket-approval outages ($15$ management-lockout timer expirations and $6$ explicit cancellations on inactive routes), leaving zero broken final configurations versus $2$--$9$ outages when post-commit checks were disabled. Holding all guardrails fixed, providing only the RFC~8340 tree diagram cut input tokens by $46.0\%$--$52.6\%$ ($31.9\%$--$35.3\%$ lower cost) with no pass-rate drop on Claude Sonnet~5.5 ($97.1\%$), whereas removing schema context, retries, approval, and post-commit checks together dropped Claude to $80.4\%$ and Scout to $9.8\%$.
+\end{enumerate}
+
+% ============================================================================
+\section{Selected References}
+% ============================================================================
+\vspace{-0.35em}
+\begingroup
+\renewcommand{\section}[2]{}
+\setlength{\parskip}{0pt}
+\begin{thebibliography}{15}
+\footnotesize
+\setlength{\itemsep}{0.02em}
+\setlength{\parsep}{0pt}
+\bibitem{beyer2016sre}
+B.~Beyer, C.~Jones, J.~Petoff, and N.~R.~Murphy, Eds., \emph{Site Reliability Engineering: How Google Runs Production Systems}. O'Reilly Media, 2016, ch.~1.
+\bibitem{rfc6241}
+R.~Enns, M.~Bj\"orklund, J.~Schoenwaelder, and A.~Bierman, Eds., ``Network Configuration Protocol (NETCONF),'' IETF RFC~6241, Jun.~2011.
+\bibitem{rfc7950}
+M.~Bj\"orklund, Ed., ``The YANG~1.1 Data Modeling Language,'' IETF RFC~7950, Aug.~2016.
+\bibitem{rfc8340}
+M.~Bj\"orklund and L.~Berger, Eds., ``YANG Tree Diagrams,'' IETF BCP~215, RFC~8340, Mar.~2018.
+\bibitem{rfc8342}
+M.~Bj\"orklund et al., ``Network Management Datastore Architecture (NMDA),'' IETF RFC~8342, Mar.~2018.
+\bibitem{rfc8343}
+M.~Bj\"orklund, ``A YANG Data Model for Interface Management,'' IETF RFC~8343, Mar.~2018.
+\bibitem{rfc8344}
+M.~Bj\"orklund, ``A YANG Data Model for IP Management,'' IETF RFC~8344, Mar.~2018.
+\bibitem{rfc8349}
+L.~Lhotka, A.~Lindem, and Y.~Qu, ``A YANG Data Model for Routing Management (NMDA Version),'' IETF RFC~8349, Mar.~2018.
+\bibitem{rfc8040}
+A.~Bierman, M.~Bj\"orklund, and K.~Watsen, ``RESTCONF Protocol,'' IETF RFC~8040, Jan.~2017.
+\bibitem{mondal2023vpp}
+R.~Mondal, A.~Tang, R.~Beckett, T.~Millstein, and G.~Varghese, ``What Do LLMs Need to Synthesize Correct Router Configurations?'' in \emph{Proc.\ ACM HotNets~'23}, Nov.~2023, pp.~189--195.
+\bibitem{wang2024netconfeval}
+C.~Wang et al., ``NetConfEval: Can LLMs Facilitate Network Configuration?'' \emph{Proc.\ ACM Netw.\ (CoNEXT~'24)}, vol.~2, no.~CoNEXT2, Art.~7, Jun.~2024.
+\bibitem{hollosi2024netconf}
+G.~Holl\'osi, D.~Ficzere, and P.~Varga, ``Generative AI for Low-Level NETCONF Configuration in Network Management Based on YANG Models,'' in \emph{Proc.\ 20th Int.\ Conf.\ Netw.\ Service Manag.\ (CNSM)}, 2024.
+\bibitem{aykurt2024netllmbench}
+K.~Aykurt, A.~Blenk, and W.~Kellerer, ``NetLLMBench: A Benchmark Framework for Large Language Models in Network Configuration Tasks,'' in \emph{Proc.\ IEEE NFV-SDN}, 2024.
+\bibitem{protogeros2026cornetto}
+I.~Protogeros, R.~Asadli, B.~Hoffman, and L.~Vanbever, ``Benchmarking LLM-Driven Network Configuration Repair (Cornetto),'' \emph{arXiv preprint arXiv:2604.22513}, 2026.
+\bibitem{cui2025nmrg}
+Y.~Cui, C.~Liu, X.~Xie, and C.~Du, ``A Framework to Evaluate LLM Agents for Network Configuration,'' IETF/IRTF Internet-Draft \texttt{draft-cui-nmrg-llm-benchmark}, 2025.
+\end{thebibliography}
+\endgroup
+
+\end{document}

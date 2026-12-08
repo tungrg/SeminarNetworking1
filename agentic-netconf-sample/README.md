@@ -123,17 +123,18 @@ python3 -m netagent bench --scripted \
 #      guarded-k1 (K=1: isolates Stage 2b VPP <rpc-error> repair loop)
 #      no-human-gate (isolates Stage 4 diff-based human approval gate)
 #      no-post-commit (isolates Stage 5 confirmed-commit + <get> rollback)
-#      unguarded-oneshot (all guardrails disabled, running XML only, K=1)
+#      unguarded-oneshot (one validation pass, no approval or rollback, running XML only, K=1)
 
 # 3. Small smoke test on 3 scenarios before spending money
 python3 -m netagent bench --model openai/gpt-4o-mini --scenarios S1,S9,S12 --runs 1
 
-# 4. Full live benchmark matrix: all 34 scenarios x 5 runs x 3 diverse models
+run_dir=$(mktemp -d results/run.XXXXXX)
+# 4. Example live benchmark matrix: all 34 scenarios x 5 runs x 3 diverse models
 python3 -m netagent bench --runs 5 --temperature 0.7 \
     --model openai/gpt-4o-mini \
     --model meta-llama/llama-3.3-70b-instruct \
     --model qwen/qwen-2.5-72b-instruct \
-    --out results/main.jsonl
+    --out "$run_dir/main.jsonl"
 #    interrupted?  re-run the same command with --resume
 
 # 5. Live RQ2 + guardrail ablations & rubber-stamp human reviewer stress test
@@ -141,11 +142,11 @@ python3 -m netagent bench --runs 3 --temperature 0.7 \
     --model openai/gpt-4o-mini --model meta-llama/llama-3.3-70b-instruct \
     --condition guarded-netconf-v1 --condition tree-only --condition yang-only \
     --condition guarded-k1 --condition no-human-gate --condition no-post-commit \
-    --condition unguarded-oneshot --out results/ablations.jsonl
+    --condition unguarded-oneshot --out "$run_dir/ablations.jsonl"
 python3 -m netagent bench --runs 3 --temperature 0.7 --reviewer approve \
-    --model openai/gpt-4o-mini --out results/rubber_stamp.jsonl
+    --model openai/gpt-4o-mini --out "$run_dir/rubber_stamp.jsonl"
 
-# 6. Re-render the report later (e.g. as Markdown for the paper)
+# 6. Replay the published main scorecard
 python3 -m netagent report results/main.jsonl --markdown
 ```
 
@@ -159,15 +160,16 @@ python3 -m netagent external fetch
 python3 -m netagent external bench --task conflict --scripted --markdown
 python3 -m netagent external bench --task translation --scripted --markdown
 
+run_dir=$(mktemp -d results/run.XXXXXX)
 # 3. Evaluate live models on the pinned native NetConfEval slices
 python3 -m netagent external bench --task conflict --temperature 0.0 \
     --model openai/gpt-4o-mini --model meta-llama/llama-3.3-70b-instruct \
-    --out results/ext_conflict.jsonl --markdown
+    --out "$run_dir/ext_conflict.jsonl" --markdown
 python3 -m netagent external bench --task translation --temperature 0.0 \
     --model openai/gpt-4o-mini --model meta-llama/llama-3.3-70b-instruct \
-    --out results/ext_translation.jsonl --markdown
+    --out "$run_dir/ext_translation.jsonl" --markdown
 
-# 4. Re-render saved external results (including per-batch_size degradation tables)
+# 4. Replay the published external results (including per-batch_size degradation tables)
 python3 -m netagent external report results/ext_conflict.jsonl results/ext_translation.jsonl --markdown
 ```
 A preflight call checks the key and the configured model name before the run. Confirm that model IDs are current

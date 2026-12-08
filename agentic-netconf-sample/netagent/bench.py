@@ -359,6 +359,7 @@ def run_bench(models: Sequence[str], scenario_ids: Optional[Sequence[str]], runs
                 rec = fut.result()
             except Exception as exc:  # bug or unexpected failure: record and go on
                 rec = {"model": m, "prompt_condition": c, "scenario": sid, "run": r,
+                       "benchmark_signature": signatures[(m, c)],
                        "behaviour": "error", "error": f"{type(exc).__name__}: {exc}"}
             with lock:
                 fh.write(json.dumps(rec, default=str) + "\n")
@@ -377,13 +378,23 @@ def run_bench(models: Sequence[str], scenario_ids: Optional[Sequence[str]], runs
 # ---------------------------------------------------------------------------
 
 def load_records(paths: Iterable[Path]) -> List[dict]:
+    """Load logical trials, preferring the latest successful signed attempt."""
     recs = []
+    positions = {}
     for p in paths:
         with Path(p).open(encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
                 if line:
-                    recs.append(json.loads(line))
+                    rec = json.loads(line)
+                    key = tuple(rec.get(k) for k in ("benchmark_signature", "scenario", "run"))
+                    if None in key:
+                        recs.append(rec)
+                    elif key not in positions:
+                        positions[key] = len(recs)
+                        recs.append(rec)
+                    elif rec.get("error") is None or recs[positions[key]].get("error") is not None:
+                        recs[positions[key]] = rec
     return recs
 
 

@@ -34,7 +34,7 @@ NETCONFEVAL_FILES: Dict[str, str] = {
 DEFAULT_CACHE_DIR = Path(__file__).resolve().parents[1] / "datasets" / "netconfeval"
 
 # ---------------------------------------------------------------------------
-# Native NetConfEval Step 1 system prompts (MIT, conext24-NetConfEval@24edc15)
+# Native NetConfEval Step 1 system prompts (see NetConfEval-LICENSE.txt).
 # ---------------------------------------------------------------------------
 
 _CONFLICT_SYSTEM_PROMPT = """\
@@ -398,7 +398,7 @@ def _normalize_spec(spec: dict) -> Optional[Tuple[Dict[str, set], Dict[str, set]
 
     lb: Dict[str, int] = {}
     for key, count in raw_lb.items():
-        if isinstance(count, bool):
+        if isinstance(count, bool) or (isinstance(count, float) and not count.is_integer()):
             return None
         try:
             lb[str(key).replace(" ", "")] = int(count)
