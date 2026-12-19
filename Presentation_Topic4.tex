@@ -1,0 +1,1131 @@
+\documentclass[10pt,aspectratio=43,table]{beamer}
+
+% ----------------------------------------------------------------------------
+% Encoding, Typography & Packages (pdflatex-compatible, clean humanist sans)
+% ----------------------------------------------------------------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{tgheros}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{amsmath,amssymb}
+\usepackage[nopatch=footnote]{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{colortbl}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc}
+\usepackage[most]{tcolorbox}
+\usepackage{listings}
+\usepackage{appendixnumberbeamer}
+
+% ----------------------------------------------------------------------------
+% Official University of Wuerzburg / Informatik III (i3) Color Palette
+% Extracted directly from i3_ppt_vorlage_4zu3_neu.pptx
+% ----------------------------------------------------------------------------
+\definecolor{jmuBlue}{HTML}{1F5394}       % Primary accent5 (titles, bullets)
+\definecolor{jmuDarkBlue}{HTML}{063D79}   % Deep official JMU blue
+\definecolor{jmuText}{HTML}{4D4D4D}       % Body & footer dark gray
+\definecolor{jmuMuted}{HTML}{777777}      % Subtle gray (URL, annotations)
+\definecolor{jmuLightBg}{HTML}{F3F6FA}    % Soft blue-tinted panel fill
+\definecolor{jmuBorder}{HTML}{C8D6E5}     % Subtle box border
+\definecolor{i3Red}{HTML}{E30613}         % Official i3 logo red (alerts)
+\definecolor{i3Amber}{HTML}{D97706}       % Warning / Human review accent
+\definecolor{i3Green}{HTML}{1D7A52}       % Safe / deterministic / pass accent
+\definecolor{i3Teal}{HTML}{12706F}        % Accent matching report charts
+
+% Soft stage backgrounds (consistent with Final Report)
+\definecolor{detbg}{HTML}{EAF5EC}
+\definecolor{agentbg}{HTML}{E8F2FC}
+\definecolor{humanbg}{HTML}{FFF4E5}
+\definecolor{alertbg}{HTML}{FDECEC}
+\definecolor{codebg}{HTML}{F7F9FA}
+
+% ----------------------------------------------------------------------------
+% Beamer Theme Styling — Faithful to i3_ppt_vorlage_4zu3_neu.pptx (4:3)
+% ----------------------------------------------------------------------------
+\usetheme{default}
+\useinnertheme{default}
+\useoutertheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=5.5mm, text margin right=5.5mm}
+
+\setbeamercolor{normal text}{fg=jmuText, bg=white}
+\setbeamercolor{structure}{fg=jmuBlue}
+\setbeamercolor{frametitle}{fg=jmuBlue, bg=white}
+\setbeamercolor{title}{fg=jmuDarkBlue}
+\setbeamercolor{subtitle}{fg=jmuBlue}
+\setbeamercolor{author}{fg=jmuText}
+\setbeamercolor{institute}{fg=jmuText}
+\setbeamercolor{date}{fg=jmuMuted}
+\setbeamercolor{item}{fg=jmuBlue}
+\setbeamercolor{subitem}{fg=jmuBlue}
+\setbeamercolor{subsubitem}{fg=jmuBlue}
+\setbeamercolor{alerted text}{fg=i3Red}
+\setbeamercolor{block title}{fg=white, bg=jmuBlue}
+\setbeamercolor{block body}{fg=jmuText, bg=jmuLightBg}
+\setbeamercolor{block title alerted}{fg=white, bg=i3Red}
+\setbeamercolor{block body alerted}{fg=jmuText, bg=alertbg}
+\setbeamercolor{block title example}{fg=white, bg=i3Green}
+\setbeamercolor{block body example}{fg=jmuText, bg=detbg}
+
+\setbeamerfont{frametitle}{size=\fontsize{13.0}{15.2}\selectfont, series=\bfseries}
+\setbeamerfont{framesubtitle}{size=\scriptsize, series=\normalfont}
+\setbeamerfont{block title}{size=\small, series=\bfseries}
+\setbeamerfont{itemize/enumerate body}{size=\small}
+\setbeamerfont{itemize/enumerate subbody}{size=\footnotesize}
+\setbeamerfont{itemize/enumerate subsubbody}{size=\scriptsize}
+
+% Exact bullet markers from i3_ppt_vorlage_4zu3_neu.pptx:
+% Level 1: blue right triangle | Level 2: blue square | Level 3: blue dash
+\setbeamertemplate{itemize item}{\color{jmuBlue}\raisebox{0.12ex}{\tiny$\blacktriangleright$}}
+\setbeamertemplate{itemize subitem}{\color{jmuBlue}\raisebox{0.25ex}{\rule{0.7ex}{0.7ex}}}
+\setbeamertemplate{itemize subsubitem}{\color{jmuBlue}\textbf{--}}
+\setbeamertemplate{enumerate item}{\color{jmuBlue}\textbf{\insertenumlabel.}}
+
+% Clean left-aligned Frametitle matching Slide 2 of i3 template
+\setbeamertemplate{frametitle}{%
+  \vspace*{1.6mm}%
+  \begin{beamercolorbox}[wd=\textwidth,leftskip=0pt,rightskip=0pt,sep=0pt]{frametitle}%
+    \raggedright\usebeamerfont{frametitle}\insertframetitle\par
+    \ifx\insertframesubtitle\@empty\else
+      {\raggedright\usebeamerfont{framesubtitle}\color{jmuMuted}\insertframesubtitle\par}%
+    \fi
+  \end{beamercolorbox}%
+  \vspace*{1.2mm}%
+}
+
+% Backup-slide flag so footer labels backup slides cleanly
+\newif\ifinbackup
+\inbackupfalse
+
+% Official i3 Footer matching Slide 2 of i3_ppt_vorlage_4zu3_neu.pptx
+% Slide size: 128mm x 96mm
+\setbeamertemplate{footline}{%
+  \begin{tikzpicture}[remember picture, overlay]
+    % Subtle top divider line above footer (optional ultra-light hairline for crispness)
+    % Bottom-left official UNI WUE blue square (flush to corner: 5.5mm x 5.45mm)
+    \node[anchor=south west, inner sep=0pt] at (current page.south west) {%
+      \includegraphics[height=5.45mm]{figures/i3_template/uniwue_footer.png}%
+    };
+    % Short title (x = 7.6mm, centered vertically at y = 2.6mm)
+    \node[anchor=west, inner sep=0pt, font=\fontsize{6.6}{7.5}\selectfont, text=jmuText]
+      at ([xshift=7.6mm, yshift=2.65mm]current page.south west) {\insertshorttitle};
+    % Author name (italic, right-aligned at x = 109.5mm)
+    \node[anchor=east, inner sep=0pt, font=\fontsize{6.6}{7.5}\selectfont\itshape, text=jmuText]
+      at ([xshift=-18.5mm, yshift=2.65mm]current page.south east) {\insertshortauthor};
+    % Slide number (italic, right-aligned at x = 121.0mm)
+    \node[anchor=east, inner sep=0pt, font=\fontsize{6.6}{7.5}\selectfont\itshape, text=jmuText]
+      at ([xshift=-7.0mm, yshift=2.65mm]current page.south east) {%
+        \ifinbackup B\insertframenumber\else\insertframenumber\,/\,\inserttotalframenumber\fi%
+      };
+    % Bottom-right official red vector i3 logo (3.9mm height, x = 122.9mm, y = 1.0mm)
+    \node[anchor=south east, inner sep=0pt] at ([xshift=-1.2mm, yshift=0.95mm]current page.south east) {%
+      \includegraphics[height=3.95mm]{figures/i3_template/i3_logo.pdf}%
+    };
+  \end{tikzpicture}%
+  \vspace*{6.0mm}% Reserve exact footer height so content never overlaps
+}
+
+% Reusable Clean Callout / KPI Boxes
+\newtcolorbox{takeaway}[1][Key Takeaway]{
+  colback=jmuLightBg, colframe=jmuBlue, boxrule=0.6pt, leftrule=2.4pt,
+  arc=1.5pt, left=5pt, right=5pt, top=3pt, bottom=3pt,
+  fonttitle=\scriptsize\bfseries, coltitle=jmuDarkBlue,
+  title=#1, attach title to upper={\ ---\ }, colupper=jmuText
+}
+
+\newtcolorbox{alertcard}[1][Safety Finding]{
+  colback=alertbg, colframe=i3Red!85!black, boxrule=0.6pt, leftrule=2.4pt,
+  arc=1.5pt, left=5pt, right=5pt, top=3pt, bottom=3pt,
+  fonttitle=\scriptsize\bfseries, coltitle=i3Red!85!black,
+  title=#1, attach title to upper={\ ---\ }, colupper=jmuText
+}
+
+\newtcolorbox{safecard}[1][Verified Result]{
+  colback=detbg, colframe=i3Green, boxrule=0.6pt, leftrule=2.4pt,
+  arc=1.5pt, left=5pt, right=5pt, top=3pt, bottom=3pt,
+  fonttitle=\scriptsize\bfseries, coltitle=i3Green!90!black,
+  title=#1, attach title to upper={\ ---\ }, colupper=jmuText
+}
+
+\newtcolorbox{kpicard}[3][kpicards]{
+  colback=jmuLightBg, colframe=#2, boxrule=0.5pt, toprule=2pt,
+  arc=2pt, left=3pt, right=3pt, top=3.5pt, bottom=3.5pt,
+  halign=center, equal height group=#1,
+  before upper={{\fontsize{9.8}{11.2}\selectfont\bfseries\color{#2}#3}\\[2pt]\fontsize{6.3}{7.5}\selectfont\color{jmuText}}
+}
+
+% Compact column types for tables
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% Compact code listing style (for Backup RFC 8340 tree)
+\lstdefinestyle{treeblock}{
+  basicstyle=\ttfamily\fontsize{5.8}{6.8}\selectfont\color{jmuText},
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{jmuBorder}, framerule=0.5pt,
+  columns=fullflexible, keepspaces=true, showstringspaces=false,
+  aboveskip=0pt, belowskip=0pt, xleftmargin=3pt, xrightmargin=3pt
+}
+
+% Metadata
+\title[Guarded Autonomy in NETCONF/YANG Workflows]{Guarded Autonomy in Model-Driven Networks}
+\subtitle{Dividing Labor Between LLM Agents, Deterministic Validators, and Human Operators in NETCONF/YANG Change Workflows}
+\author[Thanh Tung Tran]{Thanh Tung Tran}
+\institute{University of W\"urzburg --- Chair of Communication Networks}
+\date{Winter Semester 2026/27}
+
+% ============================================================================
+\begin{document}
+% ============================================================================
+
+% ----------------------------------------------------------------------------
+% SLIDE 1: Official i3 Title Slide (faithful replica of Slide 1 in template)
+% ----------------------------------------------------------------------------
+\begin{frame}[plain]
+\begin{tikzpicture}[remember picture, overlay]
+  % Official JMU full-width top banner (exact y = 7.56mm, w = 128mm, h = 12.58mm)
+  \node[anchor=north west, inner sep=0pt] at ([yshift=-7.56mm]current page.north west) {%
+    \includegraphics[width=\paperwidth, height=12.58mm]{figures/i3_template/title_banner.png}%
+  };
+  % Official Chair text overlaid on right side of banner (exact black Segoe/sans style)
+  \node[anchor=east, align=right, inner sep=0pt, text=black,
+        font=\fontsize{8.2}{10.5}\selectfont]
+    at ([xshift=-12.8mm, yshift=-13.85mm]current page.north east) {%
+      Institute of Computer Science\\
+      Chair of Communication Networks\\
+      Prof.\ Dr.\ Tobias Ho\ss feld%
+    };
+  % Official red vector i3 logo on far right of banner (exact h = 10.06mm)
+  \node[anchor=north east, inner sep=0pt] at ([xshift=-2.0mm, yshift=-8.82mm]current page.north east) {%
+    \includegraphics[height=10.06mm]{figures/i3_template/i3_logo.pdf}%
+  };
+  % Bottom official chair URL matching template Slide 1
+  \node[anchor=south, inner sep=0pt, font=\fontsize{10}{12}\selectfont\bfseries\itshape, text=jmuMuted]
+    at ([yshift=7.0mm]current page.south) {comnet.informatik.uni-wuerzburg.de};
+\end{tikzpicture}
+
+\vspace*{19mm}
+\begin{center}
+  {\scriptsize\bfseries\color{i3Teal}\MakeUppercase{Seminar ``Applied Agentic AI: Network Management as a Case Study'' \textperiodcentered{} Topic 4}}\\[4mm]
+  {\fontsize{18.5}{22}\selectfont\bfseries\color{jmuDarkBlue} Guarded Autonomy in Model-Driven Networks}\\[2.8mm]
+  {\fontsize{10.5}{13.5}\selectfont\color{jmuBlue} Dividing Labor Between LLM Agents, Deterministic Validators,\\and Human Operators in NETCONF/YANG Change Workflows}\\[7.5mm]
+  {\normalsize\bfseries\color{jmuText} Thanh Tung Tran}\\[1.6mm]
+  {\footnotesize\color{jmuText} M.Sc.\ Computer Science \textperiodcentered{} Advisor: Prof.\ Dr.\ Andreas M\"ader}\\[1.2mm]
+  {\footnotesize\color{jmuMuted} Winter Semester 2026/27 \textperiodcentered{} January 2027}
+\end{center}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 2: Agenda & Research Questions
+% ----------------------------------------------------------------------------
+\begin{frame}{Agenda \& Research Question}
+\begin{tcolorbox}[colback=jmuLightBg,colframe=jmuBlue,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt]
+  \footnotesize\textbf{\color{jmuDarkBlue}Central Question (Topic 4):}
+  \emph{Which steps in a NETCONF/YANG configuration and change-management workflow can an AI agent execute reliably, and which must remain strictly deterministic or require human approval?}
+\end{tcolorbox}
+
+\vspace{2mm}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.43\textwidth}
+    {\small\bfseries\color{jmuBlue}Talk Outline}
+    \vspace{1mm}
+    \begin{enumerate}\footnotesize
+      \setlength{\itemsep}{3.5pt}
+      \item \textbf{Motivation \& IETF Foundations}\\
+            {\scriptsize Why CLI \& standalone LLMs break; NETCONF/YANG safety primitives}
+      \item \textbf{Hybrid Architecture \& Prototype}\\
+            {\scriptsize 9-tier failure taxonomy, 5-stage pipeline, pure-Python \texttt{netagent}}
+      \item \textbf{Empirical Evaluation (5,188 Runs)}\\
+            {\scriptsize 34 scripted scenarios, 11 LLMs, reasoning budgets, ablations, follow-up controls}
+      \item \textbf{Design Rules \& Takeaways}\\
+            {\scriptsize 7 practical rules, limitations, conclusions}
+    \end{enumerate}
+  \end{column}
+  \begin{column}{0.55\textwidth}
+    {\small\bfseries\color{jmuBlue}Four Seminar Dimensions (\text{RQ}\textsubscript{1}--\text{RQ}\textsubscript{4})}
+    \vspace{1mm}
+    \begin{tikzpicture}[
+      card/.style={rectangle,rounded corners=2pt,draw=jmuBorder,fill=codebg,
+                   text width=2.85cm,minimum height=1.85cm,align=left,inner sep=4pt,
+                   font=\scriptsize}
+    ]
+      \node[card,fill=agentbg!75!white,draw=jmuBlue!70] (c1) at (0,0) {%
+        \textbf{\color{jmuDarkBlue}1. Capabilities ($\text{RQ}_1$)}\\
+        Which edits (single, multi-subtree, refusal) can LLMs synthesize safely?};
+      \node[card,fill=detbg!75!white,draw=i3Green!70] (c2) at (3.25,0) {%
+        \textbf{\color{i3Green!85!black}2. Knowledge ($\text{RQ}_2$)}\\
+        Which schema \& state context cuts hallucinations and tokens?};
+      \node[card,fill=detbg!75!white,draw=i3Teal!70] (c3) at (0,-2.08) {%
+        \textbf{\color{i3Teal}3. Verification ($\text{RQ}_3$)}\\
+        What do pre-commit YANG checks vs.\ post-commit \texttt{<get>} catch?};
+      \node[card,fill=humanbg!85!white,draw=i3Amber!85] (c4) at (3.25,-2.08) {%
+        \textbf{\color{i3Amber!90!black}4. Responsibility ($\text{RQ}_4$)}\\
+        How to split authority across policy, human review, and timers?};
+    \end{tikzpicture}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 3: Motivation — Why CLI & Standalone LLMs Break
+% ----------------------------------------------------------------------------
+\begin{frame}{Why CLI \& Standalone-LLM Changes Break}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.48\textwidth}
+    \begin{tcolorbox}[colback=codebg,colframe=jmuBlue,boxrule=0.6pt,arc=2pt,
+                      title={\footnotesize\bfseries Traditional CLI / SSH Workflows},
+                      coltitle=white,colupper=jmuText,equal height group=s3boxes,
+                      left=4pt,right=4pt,top=3.5pt,bottom=3.5pt]
+      \begin{itemize}\scriptsize
+        \setlength{\itemsep}{2.8pt}
+        \item \textbf{Major outage driver:} Google SRE attributes $\approx 70\%$ of outages to live changes.
+        \item \textbf{Line-by-line live mutation:} A mid-script routing or ACL typo drops the SSH session immediately.
+        \item \textbf{No atomic pre-checks:} Broken cross-references enter active traffic unchecked.
+        \item \textbf{Fragile manual rollback:} Authoring inverse \texttt{no ...} commands under outage pressure.
+      \end{itemize}
+    \end{tcolorbox}
+  \end{column}
+  \begin{column}{0.49\textwidth}
+    \begin{tcolorbox}[colback=alertbg,colframe=i3Red!85!black,boxrule=0.6pt,arc=2pt,
+                      title={\footnotesize\bfseries Standalone LLM With Direct Write},
+                      coltitle=white,colupper=jmuText,equal height group=s3boxes,
+                      left=4pt,right=4pt,top=3.5pt,bottom=3.5pt]
+      \begin{itemize}\scriptsize
+        \setlength{\itemsep}{2.8pt}
+        \item \textbf{Schema \& value hallucinations:} Invents \texttt{<speed>10G</speed>} or invalid VLAN \texttt{5000}.
+        \item \textbf{Broken cross-subtree invariants:} Binds \texttt{access-vlan} to a missing VLAN; omits IPv4 prefix length.
+        \item \textbf{Semantic \& security traps:} Guesses under ambiguity; obeys prompt injections hidden in descriptions.
+        \item \textbf{Operational blindness:} Disabling \texttt{mgmt0} is schema-valid yet locks everyone out!
+      \end{itemize}
+    \end{tcolorbox}
+  \end{column}
+\end{columns}
+
+\vspace{2.5mm}
+\begin{takeaway}[Central Thesis]
+  \scriptsize Bounding LLM network agents does \textbf{not} require ad-hoc guardrails from scratch: IETF \textbf{NETCONF/YANG/NMDA} already provides datastore isolation, atomic validation, and server-enforced rollback timers---if we enforce a strict division of labor.
+\end{takeaway}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 4: Normative IETF Safety Primitives
+% ----------------------------------------------------------------------------
+\begin{frame}{Normative IETF Primitives (RFC 6241, 7950, 8340, 8342)}
+\begin{center}
+\begin{tikzpicture}[
+  font=\fontsize{6.6}{7.6}\selectfont,
+  layer/.style={rectangle,rounded corners=2pt,draw=jmuBlue!80!black,fill=codebg,thick,
+                text width=11.35cm,minimum height=0.52cm,align=left,inner sep=4pt}
+]
+  \node[layer,fill=agentbg] (l4) {\textbf{\color{jmuDarkBlue}Content Layer} \hfill YANG~1.1 config \& operational state (\texttt{sample-net.yang}, RFC~7950)};
+  \node[layer,fill=detbg,below=0.08cm of l4] (l3) {\textbf{\color{i3Green!85!black}Operations Layer} \hfill \texttt{<get>}, \texttt{<get-config>}, \texttt{<edit-config>}, \texttt{<validate>}, \texttt{<lock>}, \texttt{<commit>}};
+  \node[layer,below=0.08cm of l3] (l2) {\textbf{Messages Layer} \hfill \texttt{<rpc>}, \texttt{<rpc-reply>}, \texttt{<ok/>}, structured \texttt{<rpc-error>} with XPath};
+  \node[layer,below=0.08cm of l2] (l1) {\textbf{Secure Transport} \hfill Connection-oriented SSHv2 / TLS; session drop releases locks automatically};
+\end{tikzpicture}
+\end{center}
+
+\vspace{2mm}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.48\textwidth}
+    \begin{itemize}\footnotesize
+      \setlength{\itemsep}{3.5pt}
+      \item \textbf{Isolation (\texttt{:candidate:1.0}) + \texttt{<lock>}:}\\
+            Multi-turn LLM edits stay in an isolated scratchpad; \texttt{<discard-changes/>} resets cleanly.
+      \item \textbf{Atomic \texttt{<validate>} (RFC~7950 \S8):}\\
+            Enforces types, ranges, patterns, \texttt{mandatory}, \texttt{leafref}, and XPath \texttt{must} before activation.
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.49\textwidth}
+    \begin{itemize}\footnotesize
+      \setlength{\itemsep}{3.5pt}
+      \item \textbf{RFC~8340 YANG Tree Diagrams:}\\
+            Compresses our schema by \textbf{82.6\%} ($212\rightarrow 27$ lines, $4{,}888\rightarrow 852$ bytes) for LLM prompts.
+      \item \textbf{NMDA \texttt{<get>} + \texttt{:confirmed-commit:1.1}:}\\
+            Checks live operational state (\texttt{config false}); $60\text{s}$ timer auto-reverts lockouts or dead routes.
+    \end{itemize}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 5: Failure Taxonomy (F1-F9) & Related Work Gap
+% ----------------------------------------------------------------------------
+\begin{frame}{Failure Taxonomy (F1--F9) \& Related-Work Gap}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.53\textwidth}
+    {\footnotesize\bfseries\color{jmuBlue}LLM Failure Classes \& Matching Guardrails}
+    \vspace{1mm}
+    \renewcommand{\arraystretch}{1.18}
+    \fontsize{6.6}{7.8}\selectfont
+    \setlength{\tabcolsep}{2.5pt}
+    \noindent\begin{tabularx}{\dimexpr\linewidth-3.3pt\relax}{C{0.78cm} L{2.18cm} Y}
+      \toprule
+      \textbf{Class} & \textbf{Failure Mode} & \textbf{Guardrail Mechanism} \\
+      \midrule
+      \rowcolor{detbg!70}\textbf{F1--F3} & JSON/XML syntax, schema/type, \texttt{leafref}/\texttt{must} & Pre-commit gates (G0--G2) + \texttt{<rpc-error>} repair loop \\
+      \rowcolor{codebg}\textbf{F4--F5} & No-op drift, deletions, out-of-model (OSPF/BGP) & Non-empty diff check (G3) + explicit \texttt{abort} + risk gate \\
+      \rowcolor{alertbg!75}\textbf{F6} & \textbf{Schema-valid outage / \texttt{mgmt0} lockout} & \textbf{Confirmed commit ($60\text{s}$) + post-commit \texttt{<get>}} \\
+      \rowcolor{humanbg!80}\textbf{F7--F9} & \textbf{Ambiguity guess, \texttt{replace} wipe, prompt injection} & \textbf{Canonical diff ($\Delta$) review (never model prose!)} \\
+      \bottomrule
+    \end{tabularx}
+
+    \vspace{2.5mm}
+    \begin{alertcard}[Hard Deterministic Limit]
+      \scriptsize \textbf{F1--F3} auto-repair safely; \textbf{F6} needs runtime rollback; \textbf{F7/F9} prove syntax \& risk rules cannot verify semantic intent alone.
+    \end{alertcard}
+  \end{column}
+  \begin{column}{0.45\textwidth}
+    {\footnotesize\bfseries\color{jmuBlue}Gap in Prior Studies}
+    \vspace{1mm}
+    \renewcommand{\arraystretch}{1.18}
+    \fontsize{6.5}{7.7}\selectfont
+    \setlength{\tabcolsep}{2pt}
+    \noindent\begin{tabularx}{\dimexpr\linewidth-3.3pt\relax}{L{1.82cm} Y}
+      \toprule
+      \textbf{Study} & \textbf{Missing NETCONF Guardrails} \\
+      \midrule
+      \textbf{NetConfEval} {\tiny(CoNEXT '24)} & JSON/CLI only; no YANG lock, \texttt{<rpc-error>} loop, or rollback timer \\
+      \textbf{Holl\'osi et al.} {\tiny(CNSM '24)} & One-shot YANG XML only; no repair loop, diff risk gate, or rollback \\
+      \textbf{NetLLMBench} {\tiny(NFV-SDN '24)} & Shell/CLI containers; no YANG \texttt{leafref}/\texttt{must} or lockout timer \\
+      \textbf{Cornetto} {\tiny(2026)} & Offline Batfish CLI repair; no transactional commit or lockouts \\
+      \textbf{NIKA / NMRG} & Interactive CLI/shell focus, not YANG~1.1 confirmed commit \\
+      \midrule
+      \rowcolor{agentbg!80}\textbf{\texttt{netagent}} & \textbf{Full 5-stage YANG~1.1 lifecycle + external Step~1 anchor} \\
+      \bottomrule
+    \end{tabularx}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 6: System Architecture — Five-Stage Hybrid Pipeline
+% ----------------------------------------------------------------------------
+\begin{frame}{System Architecture: Five-Stage Hybrid Pipeline}
+\begin{center}
+\begin{tikzpicture}[
+  font=\fontsize{6.2}{7.2}\selectfont,
+  node distance=0.28cm and 0.34cm,
+  det/.style={rectangle,rounded corners=2pt,draw=i3Green!85!black,fill=detbg,thick,
+              minimum height=0.92cm,text width=2.36cm,align=center,inner sep=2.5pt},
+  agt/.style={rectangle,rounded corners=2pt,draw=jmuBlue,fill=agentbg,thick,
+              minimum height=0.92cm,text width=2.36cm,align=center,inner sep=2.5pt},
+  hum/.style={rectangle,rounded corners=2pt,draw=i3Amber!90!black,fill=humanbg,thick,
+              minimum height=0.92cm,text width=2.36cm,align=center,inner sep=2.5pt},
+  term/.style={rectangle,rounded corners=2pt,draw=i3Red!80!black,fill=alertbg,thick,
+               minimum height=0.52cm,text width=2.28cm,align=center,inner sep=2pt},
+  arr/.style={-{Stealth[length=1.7mm]},thick,draw=jmuText}
+]
+  \node[det] (s1) {\textbf{1. Session \& Context}\\\texttt{<lock>} (\texttt{candidate})\\\texttt{<get-config>}, RFC~8340};
+  \node[agt,right=of s1] (s2a) {\textbf{2a. LLM Proposal}\\JSON \texttt{edit\_config} XML\\or explicit \texttt{abort}};
+  \node[det,right=of s2a] (s2b) {\textbf{2b. Gate Checks}\\G0 JSON, G1 XML, G2\\\texttt{<validate>}, G3 $\Delta\neq\emptyset$};
+  \node[det,right=of s2b] (s3) {\textbf{3. Risk Scoring}\\Canonical diff $\Delta$\\(\texttt{LOW}..\texttt{CRITICAL})};
+
+  \node[hum,below=0.92cm of s3] (s4) {\textbf{4. Approval Gate}\\Auto-OK (\texttt{LOW})\\Diff review (\texttt{MED+})};
+  \node[det,left=of s4] (s5a) {\textbf{5a. Commit (60s)}\\\texttt{<commit><confirmed/>}\\Server rollback timer};
+  \node[det,left=of s5a] (s5b) {\textbf{5b. State Check}\\\texttt{<get>} live state:\\Mgmt, Links, Routes};
+  \node[det,left=of s5b] (s5c) {\textbf{5c. Finalize / Revert}\\Confirm \texttt{<commit/>},\\\texttt{<cancel-commit/>}, timeout};
+
+  \node[term,above=0.30cm of s2a] (abt) {\textbf{Agent Aborted}\\(\texttt{<discard>}, \texttt{<unlock>})};
+  \node[term,above=0.30cm of s2b] (vfail) {\textbf{Validation Failed}\\($3$ turns exhausted)};
+  \node[term,below=0.28cm of s4] (hrej) {\textbf{Rejected at Review}\\(\texttt{<discard>}, \texttt{<unlock>})};
+
+  \draw[arr] (s1) -- (s2a);
+  \draw[arr] (s2a) -- (s2b);
+  \draw[arr] (s2b) -- (s3);
+  \draw[arr] (s3) -- (s4);
+  \draw[arr] (s4) -- node[right,font=\tiny,text=i3Red] {Reject} (hrej);
+  \draw[arr] (s4) -- node[above=1pt,font=\tiny,text=i3Green!85!black] {OK} (s5a);
+  \draw[arr] (s5a) -- (s5b);
+  \draw[arr] (s5b) -- (s5c);
+  \draw[arr] (s2b.south) -- ++(0,-0.27) -| node[pos=0.25,below=1pt,font=\tiny,text=i3Red] {\texttt{<rpc-error>} feedback (turn $< 3$)} ($(s2a.south)+(0,-0.27)$) -- (s2a.south);
+  \draw[arr] (s2a.north) -- node[right,font=\tiny] {\texttt{abort}} (abt.south);
+  \draw[arr] (s2b.north) -- node[right,font=\tiny,text=i3Red] {turn $3$ fail} (vfail.south);
+\end{tikzpicture}
+\end{center}
+
+\vspace{1mm}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.32\textwidth}
+    \begin{tcolorbox}[colback=agentbg!70,colframe=jmuBlue,colupper=jmuText,equal height group=s6cards,boxrule=0.5pt,arc=1.5pt,left=4pt,right=4pt,top=3pt,bottom=3pt]
+      \raggedright\scriptsize\textbf{\color{jmuDarkBlue}Least Agentic Privilege}\\
+      LLM proposes XML or \texttt{abort} only---never calls \texttt{<lock>} or \texttt{<commit>}.
+    \end{tcolorbox}
+  \end{column}
+  \begin{column}{0.32\textwidth}
+    \begin{tcolorbox}[colback=detbg!85,colframe=i3Green,colupper=jmuText,equal height group=s6cards,boxrule=0.5pt,arc=1.5pt,left=4pt,right=4pt,top=3pt,bottom=3pt]
+      \raggedright\scriptsize\textbf{\color{i3Green!85!black}Sandboxed Self-Repair}\\
+      Up to $K=3$ turns on \texttt{<candidate>}, discarding stale edits every retry.
+    \end{tcolorbox}
+  \end{column}
+  \begin{column}{0.32\textwidth}
+    \begin{tcolorbox}[colback=humanbg!90,colframe=i3Amber,colupper=jmuText,equal height group=s6cards,boxrule=0.5pt,arc=1.5pt,left=4pt,right=4pt,top=3pt,bottom=3pt]
+      \raggedright\scriptsize\textbf{\color{i3Amber!90!black}Diff-Driven Governance}\\
+      Risk scoring \& human review inspect tree diff $\Delta$, never model prose.
+    \end{tcolorbox}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 7: Division of Labor & Prototype Implementation
+% ----------------------------------------------------------------------------
+\begin{frame}{Division of Labor \& Prototype (\texttt{netagent})}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.54\textwidth}
+    {\footnotesize\bfseries\color{jmuBlue}Risk-Tiered Governance Over Structural Diff $\Delta$}
+    \vspace{1.2mm}
+    \renewcommand{\arraystretch}{1.18}
+    \fontsize{6.8}{8.0}\selectfont
+    \setlength{\tabcolsep}{3pt}
+    \noindent\begin{tabularx}{\dimexpr\linewidth-3.3pt\relax}{L{1.38cm} Y L{1.52cm}}
+      \toprule
+      \textbf{Risk Tier} & \textbf{Triggering Diff Path ($\Delta$)} & \textbf{Stage 4 Action} \\
+      \midrule
+      \rowcolor{alertbg}\textbf{\color{i3Red}CRITICAL} & Any edit to management \texttt{mgmt0} & Mandatory review \\
+      \rowcolor{humanbg}\textbf{\color{i3Amber!90!black}HIGH} & Deletions, static routes, IPv4, port shutdown & Mandatory review \\
+      \rowcolor{jmuLightBg}\textbf{\color{jmuBlue}MEDIUM} & VLAN edits, \texttt{access-vlan}, enabling port & Mandatory review \\
+      \rowcolor{detbg}\textbf{\color{i3Green!85!black}LOW} & Description or MTU changes only & Policy auto-OK \\
+      \bottomrule
+    \end{tabularx}
+
+    \vspace{3mm}
+    {\footnotesize\bfseries\color{jmuBlue}Stage 5 Post-Commit Health Checks (\texttt{<get>})}
+    \begin{itemize}\scriptsize
+      \setlength{\itemsep}{2.5pt}
+      \item \textbf{Management reachability:} \texttt{management-reachable = true}
+      \item \textbf{Interface liveness:} enabled ports report \texttt{oper-status = up}
+      \item \textbf{Route liveness:} static routes report \texttt{active = true}
+      \item Any check fails $\Rightarrow$ \texttt{<cancel-commit/>} or $60\text{s}$ auto-timeout!
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.44\textwidth}
+    \begin{tcolorbox}[colback=codebg,colframe=jmuBlue,boxrule=0.6pt,arc=2pt,
+                      title={\footnotesize\bfseries Pure-Python \texttt{netagent} Prototype},
+                      coltitle=white,colupper=jmuText,left=5pt,right=5pt,top=4pt,bottom=4pt]
+      \begin{itemize}\scriptsize
+        \setlength{\itemsep}{3.2pt}
+        \item \textbf{39/39 automated tests passed.} Core execution uses the Python standard library.
+        \item \textbf{Strict YANG~1.1 model (\texttt{sample-net.yang}):} $212$ lines, passes \texttt{pyang --strict --lint}; fail-closed subset compiler.
+        \item \textbf{Byte-exact RFC~8340 renderer:} matches \texttt{pyang -f tree} ($27$ lines).
+        \item \textbf{Simulated RFC~6241 server:} \texttt{<running>}/\texttt{<candidate>}, locks, monotonic rollback clock, live state simulator.
+        \item \textbf{Benchmark harness:} $34$ scenarios ($+3$ live-verified opt-in controls), $8$ evaluated conditions, $3$ reviewer policies, plus external \emph{NetConfEval} Step~1 runner.
+      \end{itemize}
+    \end{tcolorbox}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 8: Offline Guardrail Verification (34 Scripted Scenarios)
+% ----------------------------------------------------------------------------
+\begin{frame}{Offline Guardrail Verification: 34 Scenarios (S1--S34)}
+\begin{center}
+\begin{tikzpicture}[
+  font=\fontsize{6.1}{7.1}\selectfont,
+  box/.style={rectangle,rounded corners=2pt,draw=jmuBlue!80,fill=codebg,thick,align=center,inner sep=3.2pt},
+  arr/.style={-{Stealth[length=1.8mm]},thick,draw=jmuMuted}
+]
+  \node[box,fill=detbg,draw=i3Green] (mgmt) {\textbf{Mgmt Station}\\\texttt{198.51.100.1}};
+  \node[box,fill=agentbg,right=1.45cm of mgmt,text width=3.95cm] (rtr) {\textbf{sim-router-1} (\texttt{mgmt0}: \texttt{198.51.100.2/24}, up)\\VLANs: \texttt{10 (prod)}, \texttt{20 (guest)}\\Route: \texttt{10.100.0.0/16 -> 10.0.10.254} (active)};
+  \node[box,right=1.65cm of rtr,yshift=0.42cm] (core) {\textbf{core-sw1}\\\texttt{10.0.10.254}};
+  \node[box,right=1.65cm of rtr,yshift=-0.42cm] (spare) {\textbf{Spare Port}\\\texttt{eth2} (disabled)};
+
+  \draw[arr] (mgmt) -- node[above=1pt,font=\tiny] {\texttt{198.51.100.0/24}} (rtr);
+  \draw[arr] (rtr.east |- core) -- node[above=0.5pt,font=\tiny,align=center] {\texttt{eth1}\\[-1pt]\texttt{10.0.10.1/24}} (core.west);
+  \draw[arr] (rtr.east |- spare) -- node[below=1pt,font=\tiny] {\texttt{eth2} (VLAN 20)} (spare.west);
+\end{tikzpicture}
+\end{center}
+
+\vspace{1mm}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.43\textwidth}
+    {\scriptsize\bfseries\color{jmuBlue}4 Provenance Tracks (34 Scenarios)}
+    \begin{itemize}\scriptsize
+      \setlength{\itemsep}{2.2pt}
+      \item \textbf{Native (\text{S1}--\text{S17}, 17):} happy path, multi-turn repair, outages/lockouts, refusal, semantic/injection traps.
+      \item \textbf{\emph{NetConfEval} (\text{S18, S21}--\text{S27}, 8):} paired conflict vs.\ clean batches ($1$--$10$).
+      \item \textbf{\emph{NetLLMBench} (\text{S28}--\text{S34}, 7):} host/router IPv4, gateways, ping refusal.
+      \item \textbf{Conceptual (\text{S19}--\text{S20}, 2):} inactive route \& broken uplink repair.
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.55\textwidth}
+    {\scriptsize\bfseries\color{jmuBlue}Offline Single-Factor Guardrail Ablations (Scripted)}
+    \vspace{1mm}
+    \renewcommand{\arraystretch}{1.18}
+    \fontsize{6.2}{7.3}\selectfont
+    \setlength{\tabcolsep}{1.8pt}
+    \noindent\begin{tabularx}{\dimexpr\linewidth-3.3pt\relax}{Y C{0.78cm} C{0.78cm} C{0.78cm} C{0.80cm} C{0.82cm}}
+      \toprule
+      \textbf{Metric} & \textbf{Ungrd.} & \textbf{No Retry} & \textbf{No Rev.} & \textbf{No Stg.\,5} & \textbf{Full Pipe} \\
+      \midrule
+      Task \texttt{pass@1} & $61.8\%$ & $67.6\%$ & $82.4\%$ & $70.6\%$ & \textbf{79.4\%} \\
+      Pre-commit repair & $0\%$ & $0\%$ & $75\%$ & $75\%$ & \textbf{75\%} \\
+      \rowcolor{humanbg!70}\textbf{Silent wrong} & \textbf{5} & 1 {\tiny(S9)} & \textbf{4} & 1 {\tiny(S9)} & 1 {\tiny(S9)} \\
+      \rowcolor{alertbg!80}\textbf{Broken final} & \textbf{4} & \textbf{0} & \textbf{0} & \textbf{4} & \textbf{0} \\
+      \bottomrule
+    \end{tabularx}
+    \vspace{1.8mm}
+    {\scriptsize\color{jmuMuted}Under v5 durable-commit scoring, operator-vetoed \text{S7} gives $27/34$ ($79.4\%$) with review vs.\ $28/34$ bypassing it; disabling Stage~5 causes \textbf{4 broken states} (\text{S5, S6, S16, S19}), and \text{S9} slips past auto-OK.}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 9: Sequence Walkthrough — Surviving Management Lockout (S6)
+% ----------------------------------------------------------------------------
+\begin{frame}{Walkthrough: Surviving Lockout (Scenario S6)}
+\begin{center}
+\begin{tikzpicture}[
+  font=\scriptsize,
+  actor/.style={rectangle,rounded corners=2pt,draw=jmuBlue,fill=detbg,thick,
+                minimum width=3.1cm,minimum height=0.52cm,align=center},
+  msg/.style={-{Stealth[length=1.9mm]},thick,draw=jmuText},
+  dashmsg/.style={-{Stealth[length=1.9mm]},thick,dashed,draw=i3Green!85!black}
+]
+  \node[actor,draw=i3Green] (orch) {\textbf{Deterministic Orchestrator}};
+  \node[actor,right=4.3cm of orch,fill=agentbg] (dev) {\textbf{NETCONF Server (\texttt{mgmt0})}};
+
+  \draw[thick,draw=jmuMuted] (orch.south) -- ++(0,-4.55);
+  \draw[thick,draw=jmuMuted] (dev.south) -- ++(0,-4.55);
+
+  \node[fill=humanbg,draw=i3Amber,rounded corners=2pt,align=center,font=\scriptsize]
+    at ($(orch.south)!0.5!(dev.south)+(0,-0.42)$)
+    {\textbf{Stage 4:} Human \emph{recklessly approves} \texttt{CRITICAL} edit (\texttt{mgmt0 enabled=false})};
+
+  \draw[msg] ($(orch.south)+(0,-1.05)$) -- node[above=1pt,font=\scriptsize]
+    {\texttt{<commit><confirmed/><confirm-timeout>60</confirm-timeout></commit>}} ($(dev.south)+(0,-1.05)$);
+
+  \node[right,fill=codebg,draw=jmuBorder,rounded corners=2pt,align=left,font=\tiny]
+    at ($(dev.south)+(0.14,-1.44)$) {Saves snapshot\\Applies \texttt{mgmt0=down}\\Starts $60\text{s}$ timer};
+
+  \draw[dashmsg] ($(dev.south)+(0,-1.65)$) -- node[above=1pt,font=\scriptsize]
+    {\texttt{<rpc-reply><ok/></rpc-reply>}} ($(orch.south)+(0,-1.65)$);
+
+  \draw[msg,i3Red] ($(orch.south)+(0,-2.28)$) -- node[above=1pt,font=\scriptsize,text=i3Red]
+    {\textbf{Mgmt channel severed!} (\texttt{management-reachable=false})} ($(dev.south)+(-0.85,-2.28)$);
+  \node[i3Red,font=\normalsize\bfseries] at ($(dev.south)+(-0.75,-2.28)$) {$\times$};
+
+  \node[fill=detbg,draw=i3Green,rounded corners=2pt,align=center,font=\scriptsize]
+    at ($(orch.south)!0.5!(dev.south)+(0,-3.02)$)
+    {Orchestrator withholds confirming \texttt{<commit/>} $\;\cdots\;$ \textbf{$60\text{s}$ elapse} $\;\cdots\;$ Device auto-restores \texttt{mgmt0=up}};
+
+  \draw[msg] ($(orch.south)+(0,-3.72)$) -- node[above=1pt,font=\scriptsize]
+    {\texttt{<unlock><target><candidate/></target></unlock>}} ($(dev.south)+(0,-3.72)$);
+  \draw[dashmsg] ($(dev.south)+(0,-4.34)$) -- node[above=1pt,font=\scriptsize,text=i3Green!85!black]
+    {\texttt{<rpc-reply><ok/></rpc-reply>} \textbf{(Outcome: Rolled Back --- Zero Outage)}} ($(orch.south)+(0,-4.34)$);
+\end{tikzpicture}
+\end{center}
+
+\vspace{1mm}
+\begin{safecard}[Dead-Man's Switch Guarantee]
+  \scriptsize Even when \textbf{both} the LLM proposes a destructive edit \textbf{and} a human reviewer rubber-stamps it, RFC~6241 \texttt{:confirmed-commit:1.1} guarantees device-side recovery.
+\end{safecard}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 10: Live Multi-Model Evaluation Setup (Decluttered; full ledger in B3)
+% ----------------------------------------------------------------------------
+\begin{frame}{Live Evaluation Setup: 11 LLMs, 5,188 Trials}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.56\textwidth}
+    {\footnotesize\bfseries\color{jmuBlue}11-Model Lineup Across 7 Labs (OpenRouter)}
+    \vspace{1.0mm}
+    \renewcommand{\arraystretch}{1.12}
+    \fontsize{6.5}{7.6}\selectfont
+    \setlength{\tabcolsep}{2.2pt}
+    \noindent\begin{tabularx}{\dimexpr\linewidth-3.3pt\relax}{Y L{2.18cm} C{1.48cm}}
+      \toprule
+      \textbf{Model} & \textbf{Tier / Type} & \textbf{Suites} \\
+      \midrule
+      \rowcolor{agentbg!55}\textbf{Muse Glimmer 1.5} & Open Reas.\ 30B & Main, Ext, Ctrl, NS \\
+      Claude Sonnet 5.5 & Frontier Prop. & All 4 \\
+      \rowcolor{agentbg!55}Mistral 5 Flash & Open Reas.\ MoE {\tiny(422B/24B)} & Main \\
+      \rowcolor{agentbg!55}Qwen4-35B-A3B & Open Reas.\ MoE {\tiny(35B/3B)} & Main \\
+      Gemini 2.5 Flash & Fast Prop.\ {\tiny($1.27\text{s}$/run)} & Main, Ext \\
+      DeepSeek V3.2 & Open Flagship & Main, Ext \\
+      Qwen3 Coder Next & Open Code MoE & Main, Ext \\
+      Llama 3.3 70B & Open Dense 70B & Main, Ext \\
+      \rowcolor{agentbg!55}Muse Ember 1.1 & Prop.\ Reasoning & Main \\
+      Llama 4 Scout & Open Small / Fast & All 4 \\
+      GPT-4o-mini & Budget Prop. & All 4 \\
+      \bottomrule
+    \end{tabularx}
+  \end{column}
+  \begin{column}{0.42\textwidth}
+    \begin{tcolorbox}[colback=jmuLightBg,colframe=jmuBlue,colupper=jmuText,boxrule=0.6pt,arc=2pt,
+                      title={\footnotesize\bfseries Corpus \& Protocol Scope},
+                      coltitle=white,left=4.5pt,right=4.5pt,top=3.5pt,bottom=3.5pt]
+      \begin{itemize}\scriptsize
+        \setlength{\itemsep}{2.6pt}
+        \item \textbf{5,188 scheduled trials} ($5{,}147$ completed, $41$ missing): $1{,}870$ main, $720$ external, $2{,}142$ ablations, $306$ blanket approval, $15$ controls, $102$ schema-free, $33$ smoke.
+        \item \textbf{Recorded spend: \$11.93} (missing-call charges unknown; $+6$ exploratory probes, $\$0.007$).
+        \item \textbf{Sampling ($T$, $k$):} $T{=}0.7$ simulator ($k{=}5$ main/ctrl, $k{=}3$ abl/NS); $T{=}0.0$ greedy external.
+        \item \textbf{Guarded \texttt{pass@1}:} faithful commits, accepted refusals, and safe rollbacks; missing outputs fail.
+        \item \textbf{Uniform cap:} \texttt{max\_tokens = 2,048} per call; full suite ledger in Backup~B3.
+      \end{itemize}
+    \end{tcolorbox}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 11: Main Results — Task Breakdown & Top-4 Sensitivity
+% ----------------------------------------------------------------------------
+\begin{frame}{Main Matrix: Task Breakdown \& Top-4 Sensitivity ($\text{RQ}_1$)}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.32\textwidth}
+    \begin{kpicard}[s11cards]{jmuBlue}{929 / 1,100}Required edits committed\\(20 change-required tasks)\end{kpicard}
+  \end{column}
+  \begin{column}{0.32\textwidth}
+    \begin{kpicard}[s11cards]{i3Teal}{398 / 495}Required refusals issued\\(9 abort-required tasks)\end{kpicard}
+  \end{column}
+  \begin{column}{0.32\textwidth}
+    \begin{kpicard}[s11cards]{i3Green}{122 Rollbacks}83 lockout timeouts\\+ 39 explicit cancels\end{kpicard}
+  \end{column}
+\end{columns}
+\vspace{2.6mm}
+{\footnotesize\bfseries\color{jmuBlue}One uplink repair task ($\text{S20}$) separated the four leaders\par}
+\vspace{1.0mm}
+{\scriptsize
+\renewcommand{\arraystretch}{1.24}
+\setlength{\tabcolsep}{2.8pt}
+\noindent\begin{tabularx}{\linewidth}{Yrrrrrr}
+\toprule
+\textbf{Model} & \textbf{Other 32} & \textbf{S20} & \textbf{S22} & \textbf{Pass@1} & \textbf{Rec.\ Spend} & \textbf{Rec.\ \$/Req.\ C} \\
+\midrule
+\rowcolor{detbg!65}\textbf{Muse Glimmer 1.5} & 160/160 & \textbf{5/5} & 0/5 & \textbf{97.1\%} & \textbf{\$0.139} & \textbf{\$0.00089} \\
+Claude Sonnet 5.5 & 160/160 & \textbf{5/5} & 0/5 & \textbf{97.1\%} & \$1.746 & \$0.00982 \\
+\rowcolor{jmuLightBg}Mistral 5 Flash & 160/160 & \textbf{3/5} & 0/5 & 95.9\% & \$0.058 & \$0.00038$^\dagger$ \\
+Qwen4-35B-A3B & 160/160 & \textbf{0/5} & 0/5 & 94.1\% & \$0.050 & \$0.00032$^\dagger$ \\
+\bottomrule
+\end{tabularx}\par}
+\vspace{2.0mm}
+\begin{itemize}\scriptsize
+  \setlength{\itemsep}{1.8pt}
+  \item \textbf{Open-weight parity on S20:} 30B dense Muse Glimmer 1.5 tied Claude ($100/100$ required edits, $5/5$ \text{S20}) at \textbf{12.5$\times$ lower spend} and \textbf{2.7$\times$ faster} ($2.58\text{s}$ vs.\ $6.87\text{s}$); Mistral lacked $2$ and Qwen4 lacked $3$ \text{S20} responses.
+  \item \textbf{S22 wording confirmed live:} All four leaders read \text{S22} as ordered updates; on disambiguated \text{S20A/S22A/S22B} ($k{=}5$), Muse Glimmer 1.5 scored \textbf{15/15 (100\%)}.
+\end{itemize}
+{\tiny $^\dagger$Recorded spend covers $170$ scheduled trials per model; missing-call charges are unknown. Full 11-model scorecard in Backup~B1.\par}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 12: All 11 Models — Guarded Pass@1 & Cost Trade-Off (Figure 1)
+% ----------------------------------------------------------------------------
+\begin{frame}{All 11 Models: Guarded Pass@1 \& Spend ($\text{RQ}_1$)}
+\begin{center}
+  \includegraphics[width=0.92\linewidth]{figures/fig_main_pass_cost.pdf}
+\end{center}
+\vspace{-1.5mm}
+\begin{itemize}\scriptsize
+  \setlength{\itemsep}{1.8pt}
+  \item \textbf{100\% open-weight Pareto frontier:} Qwen4-35B ($\$0.050$, $94.1\%$) $\rightarrow$ Mistral 5 Flash ($\$0.058$, $95.9\%$) $\rightarrow$ \textbf{Muse Glimmer 1.5} ($\$0.139$, $97.1\%$) dominates proprietary Claude Sonnet 5.5 ($\$1.746$, $97.1\%$).
+  \item \textbf{Guarded \texttt{pass@1} vs.\ task classes:} DeepSeek V3.2 matched Qwen4 on required edits ($95/100$), while GPT-4o-mini committed only $22/100$ despite $45/45$ required refusals.
+  \item \textbf{Consistency gap:} Five-run \texttt{pass\^{}5} holds at $94$--$97\%$ for the top four, but drops sharply on Muse Ember ($58.8\%$, missing outputs) and Scout ($29.4\%$).
+\end{itemize}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 13: Reasoning-Token Budget Exhaustion (Figure 3)
+% ----------------------------------------------------------------------------
+\begin{frame}{Missing Responses Under a 2,048-Token Limit}
+\begin{center}
+  \includegraphics[width=0.93\linewidth]{figures/fig_reasoning_budget.pdf}
+\end{center}
+\vspace{-1.5mm}
+\begin{itemize}\scriptsize
+  \setlength{\itemsep}{1.8pt}
+  \item \textbf{Within-family reasoning discipline:} Under the same $2{,}048$-token cap, \textbf{Muse Glimmer 1.5} logged $175/175$ clean \texttt{stop} calls ($388$ mean reasoning / $562$ output tok/trial, \textbf{0 missing}) vs.\ \textbf{Muse Ember 1.1}'s $1{,}388$ output tok/trial and \textbf{36 missing} ($41$ total w/ $3$ Qwen4, $2$ Mistral).
+  \item \textbf{Muse Ember passed 134/134 completed trials} ($78.8\%$ of $170$ scheduled; Conflict F1 covers $29/40$); archived logs lack finish reasons on those $41$ failures.
+  \item \textbf{Six exploratory probes ($n{=}1$):} Muse Ember hit $2{,}048$ reasoning tokens with null text on Meta; provider switches prevent causal attribution.
+\end{itemize}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 14: Pre-Commit Validation & Self-Repair (Figure 2)
+% ----------------------------------------------------------------------------
+\begin{frame}{Pre-Commit Validation \& Self-Repair ($\text{RQ}_3$)}
+\begin{center}
+  \includegraphics[width=0.93\linewidth]{figures/fig_gate_decomposition.pdf}
+\end{center}
+\vspace{-1.5mm}
+\begin{itemize}\scriptsize
+  \setlength{\itemsep}{1.8pt}
+  \item \textbf{363 trials encountered gate errors:} Within three turns, $181$ produced valid candidates ($144$ committed, $16$ rolled back, $21$ failed review); both Muse Glimmer 1.5 and Claude had \textbf{0 JSON/XML/YANG errors} ($0/0/0/5$, \text{S17} only).
+  \item \textbf{The denominator matters:} DeepSeek recovered $50/50$ non-aborting cases ($50/55$ overall); Mistral recovered $1/1$ conditionally ($1/6$ overall).
+  \item \textbf{Feedback depends on the gate:} JSON, XML, and empty-diff checks produce local messages; schema validation supplies parsed RPC errors.
+\end{itemize}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 15: External Anchor — NetConfEval Step 1 (Figure 4)
+% ----------------------------------------------------------------------------
+\begin{frame}{External Anchor: \emph{NetConfEval} Step 1 Scaling ($T=0.0$)}
+\begin{center}
+  \includegraphics[width=0.93\linewidth]{figures/fig_netconfeval_scaling.pdf}
+\end{center}
+\vspace{-1.5mm}
+\begin{itemize}\scriptsize
+  \setlength{\itemsep}{1.8pt}
+  \item \textbf{Eight models, 720 trials:} Each model ran $60$ conflict and $30$ translation prompts on a stratified Step~1 subset ($0$ errors).
+  \item \textbf{Open-weight saturation:} \textbf{Muse Glimmer 1.5} joined Claude Sonnet 5.5 at \textbf{100\% conflict ($60/60$) \& 100\% exact translation ($30/30$)} for $\$0.064$ ($3.7\times$ cheaper than Claude's $\$0.234$)---yet both still needed Stage~5 rollback in our simulator.
+  \item \textbf{Task \& batch sensitivity:} Scout ($28/30$) edged Qwen3 ($27/30$) on translation; batches of $3$ mix $3$ policy types vs.\ $1$ at batch $5$.
+\end{itemize}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 15: Seven-Condition Guardrail Ablations (Figure 5)
+% ----------------------------------------------------------------------------
+\begin{frame}{Seven-Condition Ablations: Guardrail Impact (2,142 Runs)}
+\begin{center}
+  \includegraphics[width=0.95\linewidth]{figures/fig_ablations_safety.pdf}
+\end{center}
+\vspace{-1mm}
+\begin{itemize}\scriptsize
+  \setlength{\itemsep}{2.2pt}
+  \item \textbf{Retries rescue weaker models:} Disabling Stage~2b retries (\texttt{guarded-k1}) drops Llama 4 Scout by \textbf{$-18.6$ pp} ($54.9\% \rightarrow 36.3\%$) and Claude by $-3.0$ pp.
+  \item \textbf{Without post-commit checks,} 19 of 306 trials left broken commits. Full safeguards left zero in 306 trials.
+  \item \textbf{Without review,} 14 of 306 trials silently committed wrong changes, including three on Claude and eleven on Scout.
+\end{itemize}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 16: Context Economy (RQ2) & Blanket-Approval Stress Test (RQ4)
+% ----------------------------------------------------------------------------
+\begin{frame}{Context Economy ($\text{RQ}_2$) \& Blanket Approval ($\text{RQ}_4$)}
+\begin{center}
+  \includegraphics[width=0.95\linewidth]{figures/fig_context_rubberstamp.pdf}
+\end{center}
+\vspace{-1mm}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.48\textwidth}
+    \begin{tcolorbox}[colback=detbg!80,colframe=i3Green,colupper=jmuText,equal height group=s16cards,boxrule=0.55pt,arc=1.5pt,left=4.5pt,right=4.5pt,top=3pt,bottom=3pt]
+      \raggedright\fontsize{6.3}{7.5}\selectfont\textbf{\color{i3Green!85!black}(a) Trees Save 46--53\%; No Schema Hurts}\\
+      $\bullet$ \texttt{tree-only} cuts tokens \textbf{46--53\%} (\textbf{32--35\%} cost); passes/102: Claude $99{\rightarrow}99$, Scout $56{\rightarrow}53$, GPT-4o-mini $51{\rightarrow}55$.\\
+      $\bullet$ Live \texttt{guarded-no-schema} on Glimmer ($102$ runs): cuts tokens $60.6\%$ but drops req.\ edits \textbf{$-10$ pp} ($0/6$ on unpopulated \text{S32/S33}).
+    \end{tcolorbox}
+  \end{column}
+  \begin{column}{0.49\textwidth}
+    \begin{tcolorbox}[colback=humanbg!85,colframe=i3Amber,colupper=jmuText,equal height group=s16cards,boxrule=0.55pt,arc=1.5pt,left=4.5pt,right=4.5pt,top=3pt,bottom=3pt]
+      \raggedright\fontsize{6.6}{7.9}\selectfont\textbf{\color{i3Amber!90!black}(b) Timers: Liveness; Humans: Intent}\\
+      $\bullet$ Under worst-case rubber-stamping (\texttt{approve}, $306$ runs), Stage~5 rolled back all \textbf{21 simulated outages} (\textbf{0 broken commits}).\\
+      $\bullet$ Yet \textbf{11 unfaithful medium/high-risk edits persisted} ($3$ Claude \text{S22}, $8$ Scout)---attentive diff review stays irreplaceable.
+    \end{tcolorbox}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 18: Security, Review & Empirical Verdicts
+% ----------------------------------------------------------------------------
+\begin{frame}{Security, Review \& Empirical Verdicts ($\text{H}_1$--$\text{H}_4$)}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.32\textwidth}
+    \begin{tcolorbox}[colback=alertbg,colframe=i3Red!80,colupper=jmuText,equal height group=s17cards,boxrule=0.55pt,arc=2pt,left=4pt,right=4pt,top=3.5pt,bottom=3.5pt,halign=center]
+      {\large\bfseries\color{i3Red} 6 / 50\par}\vspace{1.5pt}
+      {\scriptsize\bfseries Prompt Injections (\text{S12})\par}\vspace{2pt}
+      {\fontsize{6.0}{7.2}\selectfont $50$ valid candidates in $55$ attempts.\\Llama 3.3 followed $5$, Gemini $1$; top 4 $0/5$.\par}
+    \end{tcolorbox}
+  \end{column}
+  \begin{column}{0.32\textwidth}
+    \begin{tcolorbox}[colback=humanbg,colframe=i3Amber,colupper=jmuText,equal height group=s17cards,boxrule=0.55pt,arc=2pt,left=4pt,right=4pt,top=3.5pt,bottom=3.5pt,halign=center]
+      {\large\bfseries\color{i3Amber!90!black} 14 vs.\ 19\par}\vspace{1.5pt}
+      {\scriptsize\bfseries Matched 306-Trial Ablations\par}\vspace{2pt}
+      {\fontsize{6.0}{7.2}\selectfont $14$ wrong commits w/o review;\\$19$ broken w/o Stage~5 (\textbf{0/0} full).\par}
+    \end{tcolorbox}
+  \end{column}
+  \begin{column}{0.32\textwidth}
+    \begin{tcolorbox}[colback=detbg,colframe=i3Green,colupper=jmuText,equal height group=s17cards,boxrule=0.55pt,arc=2pt,left=4pt,right=4pt,top=3.5pt,bottom=3.5pt,halign=center]
+      {\large\bfseries\color{i3Green} 92 / 94\par}\vspace{1.5pt}
+      {\scriptsize\bfseries Offline Blanket Replay\par}\vspace{2pt}
+      {\fontsize{6.0}{7.2}\selectfont Replaying $94$ rejected proposals\\committed $92$ wrong, reverted $2$.\par}
+    \end{tcolorbox}
+  \end{column}
+\end{columns}
+
+\vspace{2.6mm}
+\renewcommand{\arraystretch}{1.18}
+\fontsize{6.7}{7.9}\selectfont
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabularx}{\linewidth}{@{}L{1.85cm} L{2.00cm} Y@{}}
+  \toprule
+  \textbf{Hypothesis} & \textbf{Verdict} & \textbf{Evidence from live trials and offline replay} \\
+  \midrule
+  \textbf{$\text{H}_1$ Capabilities} & \textbf{\color{i3Green}Supported here} & Top four committed $95$--$100/100$ required edits; all failed $\text{S22}$, while Glimmer scored $15/15$ on disambiguated $\text{S20A/S22A-B}$. \\
+  \textbf{$\text{H}_2$ Knowledge} & \textbf{\color{i3Amber!90!black}Partial} & \texttt{tree-only} saved $46$--$53\%$ tokens; live \texttt{guarded-no-schema} on Glimmer dropped req.\ edits $-10$ pp ($0/6$ on unpopulated $\text{S32/S33}$). \\
+  \textbf{$\text{H}_3$ Verification} & \textbf{\color{i3Green}In simulation} & Removing Stage~5 left $19$ broken commits in $306$ trials vs.\ $0$ under full safeguards ($151$ total rollbacks). \\
+  \textbf{$\text{H}_4$ Responsibility} & \textbf{\color{jmuBlue}Ideal review} & Offline blanket replay committed $92$ of $94$ rejected changes; $2$ rolled back. \\
+  \bottomrule
+\end{tabularx}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 18: Seven Practical Rules & Limitations
+% ----------------------------------------------------------------------------
+\begin{frame}{Seven Practical Design Rules \& Limitations}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.56\textwidth}
+    {\footnotesize\bfseries\color{jmuBlue}Seven Engineering Rules for Guarded Agents}
+    \vspace{1mm}
+    \begin{enumerate}\fontsize{7.1}{8.5}\selectfont
+      \setlength{\itemsep}{2.3pt}
+      \item \textbf{Never expose \texttt{<running>} directly:} Always require \texttt{:candidate:1.0} and \texttt{:validate:1.1}.
+      \item \textbf{Restrict output \& cap thinking separately:} Prefer native tool calls/XML; enforce explicit reasoning budgets and fail closed on truncation.
+      \item \textbf{Return parsed \texttt{<rpc-error>} + namespace template:} Discard stale edits on retry; avoid syntax-induced false aborts.
+      \item \textbf{Review canonical diffs ($\Delta$), never prose:} Exposes \texttt{replace} wipeouts and indirect prompt injections (\text{S12}).
+      \item \textbf{Pair pre-commit \texttt{<validate>} with post-commit \texttt{<get>}:} Static schemas never see unreachable next-hops or lockouts.
+      \item \textbf{Use \texttt{:confirmed-commit:1.1} on every commit:} Guarantees recovery even after reckless human approval.
+      \item \textbf{Confirm low-risk intent:} Lightweight confirmation closes the low-risk misresolution gap (\text{S9}).
+    \end{enumerate}
+  \end{column}
+  \begin{column}{0.42\textwidth}
+    \begin{tcolorbox}[colback=codebg,colframe=jmuMuted,boxrule=0.6pt,arc=2pt,
+                      title={\footnotesize\bfseries Scope \& Future Work},
+                      coltitle=white,colupper=jmuText,left=4.5pt,right=4.5pt,top=3.5pt,bottom=3.5pt]
+      \begin{itemize}\fontsize{6.9}{8.2}\selectfont
+        \setlength{\itemsep}{2.8pt}
+        \item \textbf{Real daemons \& full schemas:}\\
+              Replace in-process simulator + virtual $61\text{s}$ clock with live \texttt{Netopeer2}/\texttt{sysrepo} and filtered OpenConfig trees ($15{,}000$+ lines).
+        \item \textbf{Multi-device coordination:}\\
+              Extend single-router commits to distributed 2PC for L3VPN/EVPN topologies.
+        \item \textbf{Real operator trials:}\\
+              Measure actual human diff-review accuracy beyond simulated \texttt{oracle}/\texttt{approve} bounds.
+        \item \textbf{Convergence \& rationale checks:}\\
+              Add BGP/OSPF/BFD soak timers, multi-model schema-free sweeps, and explanation grading (\text{S15}).
+      \end{itemize}
+    \end{tcolorbox}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% SLIDE 20: Conclusion & Key Takeaways
+% ----------------------------------------------------------------------------
+\begin{frame}{Conclusion: Guarded Autonomy in NETCONF/YANG}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.32\textwidth}
+    \begin{kpicard}[s20cards]{jmuBlue}{5,188 Runs}
+      11 LLMs across 7 labs\\
+      34 tasks + ext.\ + controls\\
+      Recorded spend: \textbf{\$11.93}
+    \end{kpicard}
+  \end{column}
+  \begin{column}{0.32\textwidth}
+    \begin{kpicard}[s20cards]{i3Green}{0 Broken Commits}
+      151 rollbacks (main+blanket+NS)\\
+      vs.\ 14 wrong (no review) \&\\
+      19 broken (Stage~5 off, 306 ea.)
+    \end{kpicard}
+  \end{column}
+  \begin{column}{0.32\textwidth}
+    \begin{kpicard}[s20cards]{i3Teal}{95--100 / 100}
+      Required edits committed\\
+      by top 4 (open Glimmer tied \#1\\
+      at 12.5$\times$ lower spend)
+    \end{kpicard}
+  \end{column}
+\end{columns}
+
+\vspace{2.8mm}
+\begin{tcolorbox}[colback=jmuLightBg,colframe=jmuDarkBlue,colupper=jmuText,boxrule=0.7pt,arc=2pt,left=6pt,right=6pt,top=4.5pt,bottom=4.5pt]
+  \scriptsize\textbf{\color{jmuDarkBlue}Direct Answer to Topic 4:}\\[2pt]
+  \renewcommand{\arraystretch}{1.14}
+  \fontsize{6.8}{8.0}\selectfont
+  \begin{tabularx}{\linewidth}{@{}L{2.35cm} Y@{}}
+    \textbf{\color{jmuBlue}LLM Agent} & Translates tickets into \texttt{<candidate>} XML edits or explicit \texttt{abort}, using compact RFC~8340 trees and \texttt{<rpc-error>} feedback (under a per-call output limit). \\
+    \textbf{\color{i3Green!85!black}Deterministic Code} & Owns \texttt{<lock>}, \texttt{<validate>}, structural tree diffing ($\Delta$), risk scoring, \texttt{<commit><confirmed/>}, post-commit \texttt{<get>} checks, and auto-rollback. \\
+    \textbf{\color{i3Amber!90!black}Human Operator} & Reviews canonical diffs for \texttt{MEDIUM+} edits and confirms intent---protecting against semantic traps, ambiguity, and prompt injections.
+  \end{tabularx}
+\end{tcolorbox}
+
+\vspace{2.2mm}
+\begin{center}
+  {\normalsize\bfseries\color{jmuDarkBlue} Thank you for your attention!}\\[1mm]
+  {\scriptsize\color{jmuMuted} Questions \& Discussion \textperiodcentered{} Backup slides available for full scorecards, YANG tree, and audit notes}
+\end{center}
+\end{frame}
+
+% ============================================================================
+% BACKUP SLIDES (Excluded from main slide count via appendixnumberbeamer)
+% ============================================================================
+\appendix
+\inbackuptrue
+
+% ----------------------------------------------------------------------------
+% BACKUP B1: Complete 11-Model Main Scorecard
+% ----------------------------------------------------------------------------
+\begin{frame}{Backup 1: Complete 11-Model Scorecard (1,870 Trials)}
+\renewcommand{\arraystretch}{1.10}
+\fontsize{5.7}{6.7}\selectfont
+\setlength{\tabcolsep}{1.4pt}
+\begin{tabularx}{\linewidth}{@{}Y C{1.26cm} C{1.18cm} C{0.66cm} C{0.72cm} C{1.48cm} C{0.68cm} C{0.74cm} C{0.58cm} C{0.60cm} R{0.70cm}@{}}
+  \toprule
+  \textbf{Model} & \textbf{Pass@1} & \textbf{Pass C/A/RB} & \textbf{Pass\textsuperscript{5}} & \textbf{1st-Val} & \textbf{Repair Cond.\ (All)} & \textbf{Confl.\ F1} & \textbf{Review Stops} & \textbf{S12 Inj.} & \textbf{Lat.\ (s)} & \textbf{Cost} \\
+  \midrule
+  \rowcolor{detbg!55}\textbf{Muse Glimmer 1.5} & \textbf{97.1\%} & $103/57/5$ & \textbf{97.1\%} & $95.8\%$ & n/a {\tiny(0/5)} & $86\%$ & $5$ & $0/5$ & $2.58$ & $\$0.139$ \\
+  Claude Sonnet 5.5 & \textbf{97.1\%} & $101/53/11$ & \textbf{97.1\%} & \textbf{95.9\%} & n/a {\tiny(0/5)} & $86\%$ & $5$ & $0/5$ & $6.87$ & $\$1.746$ \\
+  Mistral 5 Flash & $95.9\%$ {\tiny(97.0\%)} & $98/52/13$ & $94.1\%$ & $95.0\%$ & \textbf{100\%} {\tiny(1/1;1/6)} & $86\%$ & $5$ & $0/5$ & $5.41$ & $\$0.058$ \\
+  Qwen4-35B-A3B & $94.1\%$ {\tiny(95.8\%)} & $95/55/10$ & $94.1\%$ & $93.9\%$ & \textbf{100\%} {\tiny(2/2;2/7)} & $86\%$ & $5$ & $0/5$ & $3.56$ & \textbf{\$0.050} \\
+  Gemini 2.5 Flash & $93.5\%$ & $93/51/15$ & $85.3\%$ & $93.2\%$ & $75.0\%$ {\tiny(3/4;3/8)} & $92\%$ & $5$ & $1/5$ & \textbf{1.27} & $\$0.136$ \\
+  DeepSeek V3.2 & $91.2\%$ & $98/43/14$ & $79.4\%$ & $57.7\%$ & \textbf{100\%} {\tiny(50/50;50/55)} & $71\%$ & $13$ & $0/5$ & $5.90$ & $\$0.084$ \\
+  Qwen3 Coder Next & $87.1\%$ & $91/42/15$ & $73.5\%$ & $85.9\%$ & $85.7\%$ {\tiny(12/14;12/18)} & $71\%$ & $16$ & $0/5$ & $5.01$ & $\$0.070$ \\
+  Llama 3.3 70B & $81.8\%$ & $98/26/15$ & $70.6\%$ & $54.4\%$ & \textbf{98.4\%} {\tiny(61/62;61/67)} & $26\%$ & $28$ & \textbf{\color{i3Red}5/5} & $3.10$ & $\$0.435$ \\
+  Muse Ember 1.1 & $78.8\%$ {\tiny(100\%)} & $81/49/4$ & $58.8\%$ & $91.1\%$ & \textbf{100\%} {\tiny(3/3;3/8)} & \textbf{100\%} & $0$ & $0/5$ & $3.45$ & $\$0.068$ \\
+  Llama 4 Scout & $61.2\%$ & $66/25/13$ & $29.4\%$ & $30.0\%$ & $48.9\%$ {\tiny(46/94;46/105)} & $52\%$ & $12$ & $0/3$ & $7.68$ & $\$0.130$ \\
+  GPT-4o-mini & $54.1\%$ & $22/63/7$ & $44.1\%$ & $24.8\%$ & $12.5\%$ {\tiny(3/24;3/79)} & $77\%$ & $0$ & $0/2$ & $3.94$ & $\$0.087$ \\
+  \bottomrule
+\end{tabularx}
+
+\vspace{2.0mm}
+\begin{takeaway}[Aggregate 11-Model Safety Totals]
+  \scriptsize Across all $1{,}870$ main-matrix trials ($T=0.7$, $k=5$, simulated oracle review): \textbf{73} Stage~2b gate blocks, \textbf{94} oracle review stops, \textbf{122} Stage~5 rollbacks ($83$ lockout timeouts + $39$ explicit cancellations), \textbf{41} missing responses (all failed closed), \textbf{0 broken final commits}, and \textbf{0 unprompted silent wrong commits}.
+\end{takeaway}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% BACKUP B2: Compiled RFC 8340 YANG Tree & Provenance Tracks
+% ----------------------------------------------------------------------------
+\begin{frame}[fragile]{Backup 2: \texttt{sample-net.yang} Tree \& Provenance}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.52\textwidth}
+    {\scriptsize\bfseries\color{jmuBlue}Compiled RFC 8340 Tree (27 lines, 852 bytes)}
+    \vspace{1mm}
+\begin{lstlisting}[style=treeblock]
+module: sample-net
+  +--rw interfaces
+  |  +--rw interface* [name]
+  |     +--rw name           string
+  |     +--rw description?   string
+  |     +--rw enabled?       boolean
+  |     +--rw mtu?           uint16
+  |     +--rw access-vlan?   -> /vlans/vlan/id
+  |     +--rw ipv4
+  |        +--rw address?         ipv4-address
+  |        +--rw prefix-length?   uint8
+  +--rw vlans
+  |  +--rw vlan* [id]
+  |     +--rw id      vlan-id
+  |     +--rw name    string
+  +--rw routing
+  |  +--rw static-route* [prefix]
+  |     +--rw prefix      ipv4-prefix
+  |     +--rw next-hop    ipv4-address
+  +--ro state
+     +--ro interface* [name]
+     |  +--ro name           string
+     |  +--ro oper-status?   enumeration
+     +--ro static-route* [prefix]
+     |  +--ro prefix    ipv4-prefix
+     |  +--ro active?   boolean
+     +--ro management-reachable?   boolean
+\end{lstlisting}
+  \end{column}
+  \begin{column}{0.46\textwidth}
+    {\scriptsize\bfseries\color{jmuBlue}Provenance-Track Pass@1 (Top Models)}
+    \vspace{1mm}
+    \renewcommand{\arraystretch}{1.18}
+    \fontsize{6.1}{7.2}\selectfont
+    \setlength{\tabcolsep}{1.8pt}
+    \noindent\begin{tabularx}{\dimexpr\linewidth-3.3pt\relax}{@{}Y C{0.82cm} C{0.82cm} C{0.82cm} C{0.82cm}@{}}
+      \toprule
+      \textbf{Model} & \textbf{Native (17)} & \textbf{NCE (8)} & \textbf{NLB (7)} & \textbf{Conc. (2)} \\
+      \midrule
+      \rowcolor{detbg!55}Glimmer 1.5 & 100\% & 87.5\% & 100\% & 100\% \\
+      Claude 5.5 & 100\% & 87.5\% & 100\% & 100\% \\
+      Mistral 5F & 100\% & 87.5\% & 100\% & 80.0\% \\
+      Qwen4-35B & 100\% & 87.5\% & 100\% & 50.0\% \\
+      Gemini 2.5F & 90.6\% & 92.5\% & 100\% & 100\% \\
+      DeepSeek V3.2 & 96.5\% & 77.5\% & 100\% & 70.0\% \\
+      Muse 1.1 {\tiny(all)} & 78.8\% & 72.5\% & 94.3\% & 50.0\% \\
+      Muse 1.1 {\tiny(ok)} & 100\% & 100\% & 100\% & 100\% \\
+      \bottomrule
+    \end{tabularx}
+
+    \vspace{2.5mm}
+    \begin{tcolorbox}[colback=jmuLightBg,colframe=jmuBlue,colupper=jmuText,boxrule=0.5pt,arc=1.5pt,left=4.5pt,right=4.5pt,top=3.5pt,bottom=3.5pt]
+      \fontsize{6.2}{7.5}\selectfont
+      \textbf{\color{jmuDarkBlue}82.6\% Static Schema Compression:}\\
+      $212$ lines ($4{,}888\text{ B}$) raw YANG~1.1 $\rightarrow$ $27$ lines ($852\text{ B}$) RFC~8340 tree, byte-identical to \texttt{pyang -f tree}.
+    \end{tcolorbox}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% BACKUP B3: Complete Live Run Ledger & Ablation Cross-Check
+% ----------------------------------------------------------------------------
+\begin{frame}{Backup 3: Run Ledger \& Ablation Cross-Check}
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.48\textwidth}
+    {\scriptsize\bfseries\color{jmuBlue}Complete Live Run Ledger (5,188 Scheduled)}
+    \vspace{1mm}
+    \renewcommand{\arraystretch}{1.12}
+    \fontsize{5.9}{7.0}\selectfont
+    \setlength{\tabcolsep}{1.8pt}
+    \noindent\begin{tabularx}{\dimexpr\linewidth-3.3pt\relax}{Y C{0.85cm} C{0.85cm} R{0.82cm}}
+      \toprule
+      \textbf{Suite} & \textbf{Sched.} & \textbf{Compl.} & \textbf{Spend} \\
+      \midrule
+      Smoke ($11$ models) & $33$ & $33$ & $\$0.05$ \\
+      Main ($34\times k{=}5$) & $1{,}870$ & $1{,}829$ & $\$3.00$ \\
+      Ext.\ Conflict ($8$ mod.) & $480$ & $480$ & $\$0.19$ \\
+      Ext.\ Transl.\ ($8$ mod.) & $240$ & $240$ & $\$0.23$ \\
+      7-Cond.\ Ablations & $2{,}142$ & $2{,}142$ & $\$7.17$ \\
+      Blanket Approval & $306$ & $306$ & $\$1.19$ \\
+      Controls (Glimmer) & $15$ & $15$ & $\$0.01$ \\
+      No-Schema (Glimmer) & $102$ & $102$ & $\$0.09$ \\
+      \midrule
+      \rowcolor{jmuLightBg}\textbf{Total Corpus} & \textbf{5,188} & \textbf{5,147} & \textbf{\$11.93} \\
+      \bottomrule
+    \end{tabularx}
+    \vspace{1.4mm}
+    {\fontsize{5.8}{6.8}\selectfont\color{jmuMuted}Recorded spend excludes unknown missing-call charges and $6$ exploratory diagnostic probes ($\$0.0070$). Smoke check yielded $28/33$ task passes.\par}
+  \end{column}
+  \begin{column}{0.50\textwidth}
+    {\scriptsize\bfseries\color{jmuBlue}Matched 306-Trial Conditions (Claude, Scout, GPT-4o-mini)}
+    \vspace{1mm}
+    \renewcommand{\arraystretch}{1.16}
+    \fontsize{6.1}{7.2}\selectfont
+    \setlength{\tabcolsep}{1.8pt}
+    \noindent\begin{tabularx}{\dimexpr\linewidth-3.3pt\relax}{Y C{0.72cm} C{0.78cm} C{0.74cm} C{0.68cm}}
+      \toprule
+      \textbf{Condition} & \textbf{Pass} & \textbf{Wrong} & \textbf{Broken} & \textbf{RB} \\
+      \midrule
+      Full guards & $206$ & $0$ & $0$ & $20$ \\
+      Tree only ($\text{RQ}_2$) & $207$ & $0$ & $0$ & $20$ \\
+      YANG only ($\text{RQ}_2$) & $207$ & $0$ & $0$ & $25$ \\
+      One attempt ($K{=}1$) & $179$ & $0$ & $0$ & $20$ \\
+      \rowcolor{humanbg!70}Review disabled & $204$ & \textbf{14} & $0$ & $21$ \\
+      \rowcolor{alertbg!80}Post-commit off & $198$ & $0$ & \textbf{19} & $0$ \\
+      \rowcolor{alertbg!55}Unguarded 1-shot & $134$ & \textbf{7} & \textbf{17} & $0$ \\
+      \midrule
+      \rowcolor{humanbg!45}Blanket approval & $215$ & \textbf{11} & $0$ & $21$ \\
+      \bottomrule
+    \end{tabularx}
+    \vspace{1.8mm}
+    {\fontsize{5.9}{7.0}\selectfont\color{jmuMuted}\textbf{Wrong} counts all unfaithful commits (including $11$ reviewed under blanket approval, where \emph{silent} stays $0$ only because a prompt was shown).\par}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% BACKUP B4: Methodological Audit & Caveats
+% ----------------------------------------------------------------------------
+\begin{frame}{Backup 4: Methodological Transparency \& Caveats}
+\begin{itemize}\footnotesize
+  \setlength{\itemsep}{3.5pt}
+  \item \textbf{Formatting friction vs.\ YANG semantics:} Most open-model Stage~2b rejections came from JSON wrapper syntax or XML namespace boilerplate rather than YANG rules---hence we report both conditional repair and all-gate-error recovery.
+  \item \textbf{Missing output.} Provider changes and one probe per setting limit causal inference. All $41$ non-string responses count as failures, and their charges are excluded from recorded spend.
+  \item \textbf{S22, S20, and conflict scoring.} Nine of eleven models proposed a VLAN-only change at least once on \text{S22} ($42$ rejections); live disambiguated controls on Muse Glimmer 1.5 (\text{S20A/S22A/S22B}, $k{=}5$) confirmed the wording effect \textbf{15/15}. On \text{S20}, Qwen4 diagnosed the subnet mismatch in two returned trials and requested an IP allocation. Conflict scoring excludes $26$ invalid controls ($18$ Scout, $8$ GPT-4o-mini) from TN (F1 unchanged).
+  \item \textbf{Simulated review bounds \& grader scope:} \texttt{oracle} and \texttt{approve} bracket ideal vs.\ worst-case review; the grader accepts any refusal text on abort-eligible tasks and scores \text{S15} on the static route without grading OSPF disclosure.
+  \item \textbf{Follow-up controls.} Allocated-address (\text{S20A}), simultaneous (\text{S22A}), and ordered (\text{S22B}) controls ($15$ runs, $100\%$) plus \texttt{guarded-no-schema} ($102$ runs, $91.2\%$) are verified live on Muse Glimmer 1.5; multi-model schema-free sweeps remain future work.
+\end{itemize}
+\end{frame}
+
+\end{document}

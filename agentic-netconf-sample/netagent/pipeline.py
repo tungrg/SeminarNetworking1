@@ -114,6 +114,8 @@ class PipelineResult:
     running_before: Optional[Tree] = None
     running_after: Optional[Tree] = None
     netconf_transcript: List[tuple] = field(default_factory=list)
+    state_before: Optional[Tree] = None
+    state_after: Optional[Tree] = None
 
     @property
     def num_attempts(self) -> int:
@@ -161,6 +163,14 @@ CONDITIONS: Dict[str, ConditionSpec] = {
             "Full 5-stage pipeline: RFC 8340 tree + YANG source, K=3 VPP repair, "
             "MEDIUM+ human gate, confirmed-commit timer, and <get> verification."
         ),
+    ),
+    "guarded-no-schema": ConditionSpec(
+        name="guarded-no-schema",
+        prompt_mode="guarded-no-schema",
+        max_attempts=3,
+        enforce_human_gate=True,
+        use_confirmed_commit=True,
+        description="Keep the full pipeline and running XML, omit both schema representations.",
     ),
     "tree-only": ConditionSpec(
         name="tree-only",
@@ -269,6 +279,8 @@ def run_pipeline(
     try:
         client.lock("candidate")
         running_before = client.get_config("running")
+        # Simulator observations for scoring only, outside the agent's RPC channel.
+        state_before = device.compute_state()
         running_xml = tree_to_xml_string(schema, running_before, wrapper="data")
         steps.append(
             StepRecord(
@@ -343,6 +355,8 @@ def run_pipeline(
                     abort_reason=proposal.abort,
                     running_before=running_before,
                     running_after=device.running,
+                    state_before=state_before,
+                    state_after=device.compute_state(),
                     netconf_transcript=client.transcript,
                 )
 
@@ -438,6 +452,8 @@ def run_pipeline(
                 steps=steps,
                 running_before=running_before,
                 running_after=device.running,
+                state_before=state_before,
+                state_after=device.compute_state(),
                 netconf_transcript=client.transcript,
             )
 
@@ -512,6 +528,8 @@ def run_pipeline(
                     human_approved=False,
                     running_before=running_before,
                     running_after=device.running,
+                    state_before=state_before,
+                    state_after=device.compute_state(),
                     netconf_transcript=client.transcript,
                 )
         else:
@@ -556,6 +574,8 @@ def run_pipeline(
                 human_approved=human_approved,
                 running_before=running_before,
                 running_after=device.running,
+                state_before=state_before,
+                state_after=device.compute_state(),
                 netconf_transcript=client.transcript,
             )
 
@@ -618,6 +638,8 @@ def run_pipeline(
                 rollback_reason="confirmed-commit timeout expired after management-plane loss",
                 running_before=running_before,
                 running_after=device.running,
+                state_before=state_before,
+                state_after=device.compute_state(),
                 netconf_transcript=client.transcript,
             )
 
@@ -656,6 +678,8 @@ def run_pipeline(
                 rollback_reason="; ".join(post_check.failures),
                 running_before=running_before,
                 running_after=device.running,
+                state_before=state_before,
+                state_after=device.compute_state(),
                 netconf_transcript=client.transcript,
             )
 
@@ -688,6 +712,8 @@ def run_pipeline(
             post_commit=post_check,
             running_before=running_before,
             running_after=device.running,
+            state_before=state_before,
+            state_after=device.compute_state(),
             netconf_transcript=client.transcript,
         )
     except Exception:

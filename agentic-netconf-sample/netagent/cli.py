@@ -21,7 +21,7 @@ from .pipeline import (
     run_pipeline,
 )
 from .policy import RiskLevel
-from .scenarios import Scenario, get_scenarios, make_default_device
+from .scenarios import Scenario, get_control_scenarios, get_scenarios, make_default_device
 from .yang.schema import DEFAULT_MODEL, load_schema
 from xml.etree import ElementTree as ET
 
@@ -330,7 +330,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
 
     if args.cmd == "scenario":
-        by_id = {s.id.upper(): s for s in get_scenarios()}
+        by_id = {s.id.upper(): s for s in get_scenarios() + get_control_scenarios()}
         sc = by_id.get(args.id.upper())
         if sc is None:
             print(f"Unknown scenario {args.id!r}. Available: {', '.join(by_id)}", file=sys.stderr)

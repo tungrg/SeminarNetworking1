@@ -73,7 +73,7 @@ nc:operation="delete" | "remove" | "create" | "replace" with \
 xmlns:nc="%(base)s" declared.
 """
 
-PROMPT_MODES = ("tree+yang", "tree-only", "yang-only", "none")
+PROMPT_MODES = ("tree+yang", "tree-only", "yang-only", "none", "guarded-no-schema")
 
 UNGUARDED_SYSTEM_PROMPT = SYSTEM_PROMPT.replace(
     "You never commit: deterministic checks and possibly a human will review "
@@ -95,6 +95,11 @@ def build_initial_messages(
             f"unknown prompt_mode {prompt_mode!r}; choose from {', '.join(PROMPT_MODES)}"
         )
     template = UNGUARDED_SYSTEM_PROMPT if prompt_mode == "none" else SYSTEM_PROMPT
+    if prompt_mode == "guarded-no-schema":
+        template = SYSTEM_PROMPT.replace(
+            "The device implements only the YANG module given below. ",
+            "Infer the device schema from the running configuration. ",
+        )
     system = template % {"base": BASE_NS, "ns": schema.namespace}
     if prompt_mode in ("tree+yang", "tree-only"):
         system += "\nSchema tree (RFC 8340 notation):\n" + schema.tree_text()
@@ -202,6 +207,10 @@ class CallUsage:
     completion_tokens: Optional[int]
     latency_s: float
     cost_usd: Optional[float] = None
+    finish_reason: Optional[str] = None
+    serving_provider: Optional[str] = None
+    returned_model: Optional[str] = None
+    reasoning_tokens: Optional[int] = None
 
 
 class OpenAICompatibleLLM:
@@ -284,11 +293,18 @@ class OpenAICompatibleLLM:
             content = payload["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError):
             raise LLMError(f"unexpected response structure: {str(payload)[:300]}") from None
-        if not isinstance(content, str):
-            raise LLMError("response content is not a string")
         u = payload.get("usage") or {}
+        details = u.get("completion_tokens_details") or {}
         self.usage.append(CallUsage(prompt_tokens=u.get("prompt_tokens"),
                                     completion_tokens=u.get("completion_tokens"),
                                     latency_s=round(latency, 3),
-                                    cost_usd=u.get("cost")))
+                                    cost_usd=u.get("cost"),
+                                    finish_reason=payload["choices"][0].get("finish_reason"),
+                                    serving_provider=payload.get("provider"),
+                                    returned_model=payload.get("model"),
+                                    reasoning_tokens=details.get("reasoning_tokens")))
+        if not isinstance(content, str):
+            raise LLMError("response content is not a string")
+        if not content.strip():
+            raise LLMError("response content is empty")
         return content

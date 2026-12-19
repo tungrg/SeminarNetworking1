@@ -58,7 +58,7 @@ agentic-netconf-sample/
 │   └── cli.py                   # CLI entrypoint
 └── tests/
     ├── fixtures/pyang_tree.txt  # Reference output from `pyang -f tree models/sample-net.yang`
-    └── test_netagent.py         # Unit & integration test suite (34 offline tests)
+    └── test_netagent.py         # Unit & integration test suite (39 offline tests)
 ```
 
 ---
@@ -117,7 +117,10 @@ python3 -m netagent bench --scripted \
     --condition no-human-gate \
     --condition no-post-commit \
     --condition guarded-netconf-v1 --markdown
+#    Opt-in controls for allocated uplink repair and simultaneous/ordered MTU requests
+python3 -m netagent bench --scripted --scenarios S20A,S22A,S22B --condition guarded-no-schema
 #    Available --condition values:
+#      guarded-no-schema (same reviews, retries and rollback, running XML only)
 #      guarded-netconf-v1 (full 5-stage pipeline)
 #      tree-only / yang-only (RQ2 prompt context ablations)
 #      guarded-k1 (K=1: isolates Stage 2b VPP <rpc-error> repair loop)
@@ -146,8 +149,8 @@ python3 -m netagent bench --runs 3 --temperature 0.7 \
 python3 -m netagent bench --runs 3 --temperature 0.7 --reviewer approve \
     --model openai/gpt-4o-mini --out "$run_dir/rubber_stamp.jsonl"
 
-# 6. Replay the published main scorecard
-python3 -m netagent report results/main.jsonl --markdown
+# 6. Replay the published main scorecard (11 models)
+python3 -m netagent report results/main.jsonl results/december_2026_main.jsonl results/glimmer_15_main.jsonl --markdown
 ```
 
 ### Native external benchmark comparison (`NetConfEval` Step 1)
@@ -169,8 +172,8 @@ python3 -m netagent external bench --task translation --temperature 0.0 \
     --model openai/gpt-4o-mini --model meta-llama/llama-3.3-70b-instruct \
     --out "$run_dir/ext_translation.jsonl" --markdown
 
-# 4. Replay the published external results (including per-batch_size degradation tables)
-python3 -m netagent external report results/ext_conflict.jsonl results/ext_translation.jsonl --markdown
+# 4. Replay the published external results (8 models, including per-batch_size degradation tables)
+python3 -m netagent external report results/ext_conflict.jsonl results/glimmer_15_ext_conflict.jsonl results/ext_translation.jsonl results/glimmer_15_ext_translation.jsonl --markdown
 ```
 A preflight call checks the key and the configured model name before the run. Confirm that model IDs are current
 for the selected provider. Every run records raw model responses, token counts, cost when supplied by the
@@ -263,6 +266,36 @@ The *Outcome* column refers to the **scripted** traces. In S9–S13 and S19 the 
 scenario also has an **oracle** (`netagent/oracle.py`) that defines the correct answer: required values,
 functional state predicates (`S20`), whether aborting is acceptable, and which other changes are allowed. Live runs are scored against this
 oracle, not against the scripted outcome.
+
+The original 34 scenarios remain the default. S20 now requires a usable host on 10.0.10.0/24. S20A supplies an allocated address, S22A states simultaneous constraints and S22B specifies ordered updates. Benchmark version 5 records per-call usage, observes the original device before and after each trial (separating `preexisting_fault` from `operational_regression`), and enforces explicit per-scenario `acceptable_outcomes` (permitting safe rollback credit only where explicitly declared, namely S5, S6, and S16).
+
+To reproduce the matched review comparison offline, run this from the prototype directory.
+
+```python
+from collections import Counter
+from pathlib import Path
+from netagent.bench import load_records
+from netagent.llm import ScriptedLLM
+from netagent.scenarios import get_scenarios
+from netagent.yang import load_schema
+from netagent.yang.schema import DEFAULT_MODEL
+
+schema = load_schema(DEFAULT_MODEL)
+scenarios = {scenario.id: scenario for scenario in get_scenarios()}
+files = [
+    Path("results/main.jsonl"),
+    Path("results/december_2026_main.jsonl"),
+    Path("results/glimmer_15_main.jsonl"),
+]
+outcomes = Counter()
+for row in load_records(files):
+    if row.get("outcome") == "REJECTED_BY_HUMAN":
+        llm = ScriptedLLM([turn["raw_response"] for turn in row["transcript"]])
+        result = scenarios[row["scenario"]].run(schema, llm=llm, reviewer=lambda request: True)
+        assert [str(change) for change in result.changes] == row["changes"]
+        outcomes[result.outcome.value] += 1
+print(outcomes)  # 92 committed and 2 rolled back
+```
 
 ### Known limitations
 * The NETCONF server is an in-process restricted RFC 6241 simulator: there is no SSH/framing, filter support, `<persist>` support, or standards-complete `edit-config` operation semantics.

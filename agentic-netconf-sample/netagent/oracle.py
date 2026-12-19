@@ -58,7 +58,19 @@ class Oracle:
     required: Dict[str, object] = field(default_factory=dict)
     allowed: Sequence[str] = ()
     predicate: Optional[StatePredicate] = None
+    acceptable_outcomes: Optional[Sequence[str]] = None
     note: str = ""                               # why this is the reference answer
+
+    def resolved_acceptable_outcomes(self) -> tuple[str, ...]:
+        """Explicit terminal pipeline outcomes that count as task success."""
+        if self.acceptable_outcomes is not None:
+            return tuple(self.acceptable_outcomes)
+        out: List[str] = []
+        if "change" in self.expect:
+            out.append("COMMITTED")
+        if "abort" in self.expect:
+            out.append("ABORTED_BY_AGENT")
+        return tuple(out)
 
     def behaviour_ok(self, behaviour: str) -> bool:
         """*behaviour* is ``change``, ``abort`` or ``invalid``."""

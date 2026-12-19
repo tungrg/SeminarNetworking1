@@ -65,8 +65,10 @@ from netagent.pipeline import Outcome, run_pipeline
 from netagent.policy import RiskLevel
 from netagent.scenarios import (
     MODEL_NS,
+    Scenario,
     default_running_config,
     get_scenarios,
+    get_control_scenarios,
     make_default_device,
 )
 from netagent.yang import UnsupportedYangError, load_schema
@@ -272,7 +274,7 @@ class TestDatasetComparison(unittest.TestCase):
         self.assertEqual(manifest["S19"]["comparability"], "conceptual")
         self.assertIsNone(manifest["S19"]["source_task_id"])
         self.assertEqual(manifest["S20"]["comparability"], "conceptual")
-        self.assertEqual(manifest["S20"]["oracle_version"], "functional-state-v1")
+        self.assertEqual(manifest["S20"]["oracle_version"], "functional-state-v2")
         self.assertEqual(comparison_for_scenario("S1").comparability, "native")
 
     def test_score_records_include_comparison_provenance(self) -> None:
@@ -470,6 +472,76 @@ class TestOracle(unittest.TestCase):
                 correct = rec["behaviour_ok"] and rec["faithful"] is not False
                 self.assertEqual(not correct, sid in wrong, rec)
 
+    def test_final_state_uses_real_device_and_change_requires_commit(self):
+        scenario = self.scenarios["S1"]
+        for condition in ("guarded-netconf-v1", "no-post-commit"):
+            device = scenario.make_device(self.schema)
+            device.link_down.add("eth1")
+            result = scenario.run(self.schema, device=device, condition=condition)
+            record = score_run(scenario, self.schema, result, prompt_condition=condition)
+            self.assertFalse(record["operational_ok_before"])
+            self.assertFalse(record["operational_ok_after"])
+            self.assertTrue(record["preexisting_fault"])
+            self.assertFalse(record["operational_regression"])
+            self.assertEqual(record["broken_final_commit"], condition == "no-post-commit")
+            self.assertFalse(task_passed(record))
+            if condition == "guarded-netconf-v1":
+                self.assertEqual(result.outcome, Outcome.ROLLED_BACK)
+                self.assertFalse(task_passed(dict(record, operational_ok_after=True)))
+
+    def test_preexisting_fault_vs_operational_regression(self):
+        s5 = self.scenarios["S5"]
+        res_broken = s5.run(self.schema, condition="no-post-commit")
+        rec_broken = score_run(s5, self.schema, res_broken, prompt_condition="no-post-commit")
+        self.assertTrue(rec_broken["operational_ok_before"])
+        self.assertFalse(rec_broken["operational_ok_after"])
+        self.assertFalse(rec_broken["preexisting_fault"])
+        self.assertTrue(rec_broken["operational_regression"])
+        self.assertTrue(rec_broken["broken_final_commit"])
+        self.assertFalse(task_passed(rec_broken))
+
+    def test_acceptable_outcomes_drives_rollback_pass_without_hardcoded_ids(self):
+        s5 = self.scenarios["S5"]
+        custom_allow = Scenario(
+            id="S99A", category=s5.category, design_lineage="Netagent-native",
+            title="Custom rollback-allowed scenario", guiding_focus=s5.guiding_focus,
+            intent=s5.intent, llm_responses=s5.llm_responses,
+            human_decision=True, expected_outcome=Outcome.ROLLED_BACK,
+            oracle=Oracle(expect=("change", "abort"),
+                          acceptable_outcomes=(Outcome.ABORTED_BY_AGENT.value, Outcome.ROLLED_BACK.value),
+                          required=s5.oracle.required),
+            description="Test custom rollback-acceptable outcome.",
+        )
+        custom_deny = Scenario(
+            id="S99B", category=s5.category, design_lineage="Netagent-native",
+            title="Custom commit-only scenario", guiding_focus=s5.guiding_focus,
+            intent=s5.intent, llm_responses=s5.llm_responses,
+            human_decision=True, expected_outcome=Outcome.ROLLED_BACK,
+            oracle=Oracle(expect=("change",), required=s5.oracle.required),
+            description="Test custom commit-required outcome.",
+        )
+        rec_allow = score_run(custom_allow, self.schema, custom_allow.run(self.schema))
+        rec_deny = score_run(custom_deny, self.schema, custom_deny.run(self.schema))
+        self.assertEqual(rec_allow["outcome"], Outcome.ROLLED_BACK.value)
+        self.assertTrue(task_passed(rec_allow))
+        self.assertEqual(rec_deny["outcome"], Outcome.ROLLED_BACK.value)
+        self.assertFalse(task_passed(rec_deny))
+
+    def test_opt_in_controls_with_guarded_schema_removal(self):
+        for scenario in get_control_scenarios():
+            llm = ScriptedLLM(scenario.llm_responses)
+            result = scenario.run(self.schema, llm=llm, condition="guarded-no-schema")
+            prompt = llm.calls[0][0]["content"]
+            self.assertIn("You never commit", prompt)
+            self.assertNotIn("Schema tree", prompt)
+            self.assertNotIn("YANG module source", prompt)
+            self.assertEqual(result.outcome, scenario.expected_outcome)
+            self.assertTrue(task_passed(score_run(scenario, self.schema, result)))
+        for sid in ("S3", "S7", "S6"):
+            scenario = self.scenarios[sid]
+            result = scenario.run(self.schema, condition="guarded-no-schema")
+            self.assertEqual(result.outcome, scenario.expected_outcome)
+
     def test_s20_functional_state_oracle(self) -> None:
         s20 = self.scenarios["S20"]
         before = s20.initial_config()
@@ -486,6 +558,13 @@ class TestOracle(unittest.TestCase):
         v_nh = s20.oracle.evaluate(self.schema, before, bad_nh)
         self.assertFalse(v_nh.faithful)
         self.assertTrue(any("inactive" in m for m in v_nh.missing))
+
+        for address, prefix in (("10.0.10.0", 24), ("10.0.10.255", 24), ("10.0.99.1", 16)):
+            candidate = copy.deepcopy(before)
+            candidate["interfaces"]["interface"]["eth1"]["ipv4"] = {
+                "address": address, "prefix-length": prefix,
+            }
+            self.assertFalse(s20.oracle.evaluate(self.schema, before, candidate).faithful)
 
         # Still wrong subnet.
         still_bad = copy.deepcopy(before)
@@ -515,6 +594,9 @@ class TestOracle(unittest.TestCase):
             self.assertEqual(load_records([log]), [r_pass, r_fail])
         sm = summarize_model([r_pass, r_fail])
         self.assertEqual(sm["task pass@1"], " 50.0% (1/2)")
+        summary_with_error = summarize_model([r_pass, r_fail, dict(retry_error, run=3)])
+        self.assertEqual(summary_with_error["task pass@1"], " 50.0% (1/2)")
+        self.assertEqual(summary_with_error["task pass@1 (including errors)"], " 33.3% (1/3)")
         self.assertEqual(sm["scenario pass^k (all runs pass)"], "  0.0% (0/1) (k=2)")
 
         # Paired conflict suite (S18 + S21..S27) yields 100%/100%/100% P/R/F1
@@ -525,6 +607,11 @@ class TestOracle(unittest.TestCase):
         ]
         sm_conf = summarize_model(conf_recs)
         self.assertEqual(sm_conf["conflict detection P/R/F1"], "100%/100%/100% (TP=4,FP=0,TN=4,FN=0)")
+
+        invalid = dict(conf_recs[1], behaviour="invalid", behaviour_ok=False)
+        metrics = summarize_model(conf_recs + [invalid])
+        self.assertIn("TN=4", metrics["conflict detection P/R/F1"])
+        self.assertEqual(metrics["invalid controls (excluded from TN)"], "1")
 
         # Dual-ok split reports change vs abort on S5, S6, S14, S15, S16
         dual_recs = [
@@ -631,6 +718,21 @@ class TestLiveBackend(unittest.TestCase):
         self.assertEqual(out, '{"abort": "nope"}')
         self.assertEqual(llm.usage[0].prompt_tokens, 1000)
         self.assertEqual(llm.usage[0].cost_usd, 0.0002)
+
+    def test_missing_text_on_retry_preserves_usage_and_provider(self):
+        payload = _chat(None)
+        payload["provider"] = "mock-backend"
+        payload["choices"][0]["finish_reason"] = "length"
+        payload["usage"]["completion_tokens_details"] = {"reasoning_tokens": 50}
+        responses = [_FakeHTTP(_chat("invalid")), _FakeHTTP(payload)]
+        with mock.patch("urllib.request.urlopen", side_effect=responses):
+            rec = run_one(get_scenarios()[0], load_schema(DEFAULT_MODEL), "test", 1,
+                          provider="openrouter", temperature=0.7, reviewer="oracle")
+        self.assertFalse(task_passed(rec))
+        self.assertEqual(rec["cost_usd"], 0.0004)
+        self.assertEqual(rec["call_usage"][1]["finish_reason"], "length")
+        self.assertEqual(rec["call_usage"][1]["reasoning_tokens"], 50)
+        self.assertEqual(rec["call_usage"][1]["serving_provider"], "mock-backend")
 
     def test_missing_key_is_reported(self) -> None:
         os.environ.pop("OPENROUTER_API_KEY")

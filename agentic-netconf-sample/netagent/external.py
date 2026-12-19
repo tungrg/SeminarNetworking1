@@ -701,13 +701,13 @@ def run_external_bench(
     else:
         models_list = list(models)
         for m in models_list:
+            # Reasoning can consume a 16-token budget before returning visible text.
             probe = OpenAICompatibleLLM(
                 model=m,
                 provider=provider,
                 base_url=base_url,
                 temperature=0.0,
                 max_retries=1,
-                max_tokens=16,
             )
             probe.complete([{"role": "user", "content": "Reply with the word OK."}])
             log(f"Preflight OK: {probe.name} via {probe.base_url}")

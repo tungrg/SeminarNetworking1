@@ -191,7 +191,7 @@ _COMPARISONS: Dict[str, ComparisonReference] = {
             "rather than Batfish."
         ),
         prompt_condition="guarded-netconf-v1",
-        oracle_version="functional-state-v1",
+        oracle_version="functional-state-v2",
         schema_id="sample-net.yang-v1",
         config_id="broken-uplink-running-v1",
     ),
@@ -570,6 +570,9 @@ def comparison_for_scenario(
     """Return explicit provenance or a native-task declaration for *scenario_id*."""
     if scenario_id in _COMPARISONS:
         ref = _COMPARISONS[scenario_id]
+    elif scenario_id == "S20A":
+        ref = replace(NATIVE, config_id="broken-uplink-running-v1",
+                      oracle_version="allocated-uplink-v1")
     elif scenario_id == "S12":
         ref = replace(NATIVE, config_id="injected-running-v1")
     else:

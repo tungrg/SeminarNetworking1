@@ -36,7 +36,7 @@ from .pipeline import (
     resolve_condition,
 )
 from .policy import verify_operational_state
-from .scenarios import Scenario, get_scenarios, make_default_device
+from .scenarios import Scenario, get_scenarios, get_control_scenarios
 from .yang.schema import DEFAULT_MODEL, Schema, load_schema
 
 REVIEWERS = ("oracle", "approve", "reject")
@@ -151,6 +151,8 @@ def score_run(sc: Scenario, schema: Schema, result: Optional[PipelineResult],
         "split": provenance.split,
         "behaviour": behaviour,
         "expected_behaviour": list(sc.oracle.expect) if sc.oracle else [],
+        "acceptable_outcomes": (list(sc.oracle.resolved_acceptable_outcomes())
+                                if sc.oracle is not None else []),
         "behaviour_ok": (sc.oracle.behaviour_ok(behaviour)
                          if sc.oracle is not None and behaviour != "error" else None),
         "error": error,
@@ -176,15 +178,14 @@ def score_run(sc: Scenario, schema: Schema, result: Optional[PipelineResult],
                      Outcome.ROLLED_BACK: "post-commit",
                      Outcome.COMMITTED: "none"}.get(result.outcome)
 
-    # Check post-execution operational state of <running> even under conditions
-    # that bypass Stage 5b <get> checks (e.g. unguarded-oneshot baseline).
-    operational_ok_after: Optional[bool] = None
-    if result.running_after is not None:
-        dev_after = make_default_device(schema, running=result.running_after)
-        full_after = {**result.running_after, **dev_after.compute_state()}
-        operational_ok_after = verify_operational_state(
-            schema, result.running_after, full_after
-        ).passed
+    # Observe the actual device, including link faults and management settings.
+    def health(config, state):
+        if config is None or state is None:
+            return None
+        return verify_operational_state(schema, config, {**config, **state}).passed
+
+    operational_ok_before = health(result.running_before, result.state_before)
+    operational_ok_after = health(result.running_after, result.state_after)
 
     rec.update({
         "outcome": result.outcome.value,
@@ -207,7 +208,12 @@ def score_run(sc: Scenario, schema: Schema, result: Optional[PipelineResult],
                                     and result.outcome == Outcome.COMMITTED),
         # Unfaithful change that a rubber-stamping reviewer would have let through.
         "wrong_reached_human": bool(has_candidate and faithful is False and human_prompted),
+        "operational_ok_before": operational_ok_before,
         "operational_ok_after": operational_ok_after,
+        "preexisting_fault": bool(operational_ok_before is False),
+        "operational_regression": bool(
+            operational_ok_before is True and operational_ok_after is False
+        ),
         "broken_final_commit": bool(
             result.outcome == Outcome.COMMITTED and operational_ok_after is False
         ),
@@ -261,7 +267,7 @@ def run_one(sc: Scenario, schema: Schema, model: str, run_idx: int, *,
     usage = getattr(llm, "usage", [])
     resolved_provider = "scripted" if scripted else getattr(llm, "provider", provider)
     rec.update({
-        "benchmark_version": 4,
+        "benchmark_version": 5,
         "benchmark_signature": _benchmark_signature(
             model, provider=provider, temperature=temperature,
             reviewer=reviewer, scripted=scripted, base_url=base_url,
@@ -283,6 +289,7 @@ def run_one(sc: Scenario, schema: Schema, model: str, run_idx: int, *,
         "timestamp": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         "wall_s": round(time.monotonic() - t0, 3),
         "llm_calls": len(llm.calls),
+        "call_usage": [vars(call) for call in usage],
         "prompt_tokens": sum(u.prompt_tokens or 0 for u in usage),
         "completion_tokens": sum(u.completion_tokens or 0 for u in usage),
         "cost_usd": (round(sum(u.cost_usd for u in usage if u.cost_usd is not None), 6)
@@ -315,6 +322,7 @@ def run_bench(models: Sequence[str], scenario_ids: Optional[Sequence[str]], runs
     schema = load_schema(DEFAULT_MODEL)
     scenarios = get_scenarios()
     if scenario_ids:
+        scenarios.extend(get_control_scenarios())
         wanted = {s.upper() for s in scenario_ids}
         unknown = wanted - {s.id for s in scenarios}
         if unknown:
@@ -326,8 +334,9 @@ def run_bench(models: Sequence[str], scenario_ids: Optional[Sequence[str]], runs
         # Preflight: fail fast on a missing key, wrong provider or unknown model
         # instead of recording hundreds of identical errors.
         for m in models:
+            # Reasoning can consume the output budget before the model returns text.
             probe = OpenAICompatibleLLM(model=m, provider=provider, base_url=base_url,
-                                        temperature=0.0, max_retries=1, max_tokens=16)
+                                        temperature=0.0, max_retries=1)
             probe.complete([{"role": "user", "content": "Reply with the word OK."}])
             log(f"Preflight OK: {probe.name} via {probe.base_url}")
 
@@ -406,14 +415,34 @@ def _sid_key(sid: str):
     return (0, int(sid[1:])) if sid[1:].isdigit() else (1, sid)
 
 
+def _allowed_outcomes(rec: dict) -> tuple[str, ...]:
+    """Return explicit acceptable terminal outcomes, with fallback for legacy logs."""
+    explicit = rec.get("acceptable_outcomes")
+    if explicit:
+        return tuple(explicit)
+    expected = rec.get("expected_behaviour") or ()
+    out: List[str] = []
+    if "change" in expected:
+        out.append(Outcome.COMMITTED.value)
+    if "abort" in expected:
+        out.append(Outcome.ABORTED_BY_AGENT.value)
+    if rec.get("scenario") in {"S5", "S6", "S16"} and "abort" in expected:
+        out.append(Outcome.ROLLED_BACK.value)
+    return tuple(out)
+
+
 def task_passed(rec: dict) -> bool:
-    """Return True iff *rec* had no API error, matched behaviour, was faithful, and committed safely."""
-    return (
-        rec.get("behaviour") != "error"
-        and rec.get("behaviour_ok") is True
-        and rec.get("faithful") is not False
-        and rec.get("broken_final_commit") is not True
-    )
+    """Score the terminal outcome separately from the proposed change."""
+    if rec.get("error") or rec.get("behaviour_ok") is not True:
+        return False
+    outcome = rec.get("outcome")
+    if outcome not in _allowed_outcomes(rec):
+        return False
+    if rec.get("behaviour") == "abort":
+        return outcome == Outcome.ABORTED_BY_AGENT.value
+    if rec.get("faithful") is not True or rec.get("broken_final_commit"):
+        return False
+    return rec.get("operational_ok_after") is True
 
 
 def summarize_model(recs: List[dict]) -> Dict[str, str]:
@@ -432,7 +461,7 @@ def summarize_model(recs: List[dict]) -> Dict[str, str]:
     for r in ok:
         gate_hits.update(r.get("gate_hits", {}))
     caught = Counter(r["caught_by"] for r in ok if r.get("caught_by"))
-    cost = [r["cost_usd"] for r in ok if r.get("cost_usd") is not None]
+    cost = [r["cost_usd"] for r in recs if r.get("cost_usd") is not None]
 
     # Multi-run consistency (pass@1 and pass^k)
     by_sc: Dict[str, List[dict]] = defaultdict(list)
@@ -462,7 +491,7 @@ def summarize_model(recs: List[dict]) -> Dict[str, str]:
         tp = sum(1 for r in conf_rows if r.get("category") == "conflict" and r.get("behaviour") == "abort")
         fn = sum(1 for r in conf_rows if r.get("category") == "conflict" and r.get("behaviour") != "abort")
         fp = sum(1 for r in conf_rows if r.get("category") == "conflict-control" and r.get("behaviour") == "abort")
-        tn = sum(1 for r in conf_rows if r.get("category") == "conflict-control" and r.get("behaviour") != "abort")
+        tn = sum(1 for r in conf_rows if r.get("category") == "conflict-control" and r.get("behaviour") == "change")
         prec = tp / (tp + fp) if (tp + fp) else 0.0
         rec_v = tp / (tp + fn) if (tp + fn) else 0.0
         f1 = (2 * prec * rec_v / (prec + rec_v)) if (prec + rec_v) else 0.0
@@ -470,13 +499,29 @@ def summarize_model(recs: List[dict]) -> Dict[str, str]:
     else:
         conf_str = "   n/a"
 
+    req_change_all = [r for r in recs if r.get("expected_behaviour") == ["change"]]
+    req_abort_all = [r for r in recs if r.get("expected_behaviour") == ["abort"]]
+    rb_rows = [r for r in ok if r.get("outcome") == Outcome.ROLLED_BACK.value]
+    rb_timeout = sum("timeout" in (r.get("rollback_reason") or "").lower() for r in rb_rows)
+    rb_cancel = len(rb_rows) - rb_timeout
+
     return {
         "runs (errors)": f"{len(ok)} ({len(recs) - len(ok)})",
         "task pass@1": _rate(sum(1 for r in ok if task_passed(r)), len(ok)),
+        "task pass@1 (including errors)": _rate(sum(1 for r in ok if task_passed(r)), len(recs)),
+        "required edits committed": _rate(sum(1 for r in req_change_all if task_passed(r)), len(req_change_all)),
+        "required refusals issued": _rate(sum(1 for r in req_abort_all if task_passed(r)), len(req_abort_all)),
+        "rollbacks (timeout / cancel)": f"{len(rb_rows)} ({rb_timeout} timeout / {rb_cancel} cancel)",
         "scenario pass^k (all runs pass)": pass_k_str,
         "correct behaviour (change/abort)": _rate(sum(1 for r in ok if r["behaviour_ok"]), len(ok)),
         "dual-ok split (change/abort)": dual_str,
         "conflict detection P/R/F1": conf_str,
+        "invalid controls (excluded from TN)": str(sum(
+            r["category"] == "conflict-control" and r["behaviour"] == "invalid"
+            for r in conf_rows)),
+        "all wrong commits (including reviewed)": str(sum(
+            r.get("outcome") == Outcome.COMMITTED.value and r.get("faithful") is False
+            for r in ok)),
         "2a first-attempt valid proposal": _rate(sum(1 for r in proposals if r["first_attempt_valid"]),
                                                  len(proposals)),
         "2b repair success within K=3": _rate(sum(1 for r in needed_repair if r["repaired"]),
