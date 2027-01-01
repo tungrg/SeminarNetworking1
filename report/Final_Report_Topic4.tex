@@ -17,6 +17,7 @@
 \usepackage{longtable}
 \usepackage{array}
 \usepackage{graphicx}
+\graphicspath{{../figures/}{figures/}}
 \usepackage{float}
 \usepackage{caption}
 \usepackage{fancyhdr}
@@ -588,21 +589,21 @@ Figures~\ref{fig:main-pass-cost}--\ref{fig:reasoning-budget} and Table~\ref{tab:
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.88\linewidth]{figures/fig_main_pass_cost.pdf}
+\includegraphics[width=0.88\linewidth]{fig_main_pass_cost.pdf}
 \caption{Main $11$-model benchmark ($1{,}870$ trials; temperature $T=0.7$, $k=5$ trials per scenario): (a)~single-run \texttt{pass@1} (hatched extensions show completed-only rates excluding missing responses) vs.\ five-run consistency (\texttt{pass\^{}5}); (b)~total API cost (log scale) vs.\ \texttt{pass@1} highlighting the $100\%$ open-weight Pareto frontier (Qwen4-35B-A3B, Mistral~5 Flash, and Muse Glimmer~1.5).}
 \label{fig:main-pass-cost}
 \end{figure}
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.88\linewidth]{figures/fig_gate_decomposition.pdf}
+\includegraphics[width=0.88\linewidth]{fig_gate_decomposition.pdf}
 \caption{Pre-commit validation and self-repair across all $11$ models ($1{,}829$ returned runs): (a)~first-turn validity vs.\ validity within $3$ turns (parentheses show conditional repair on non-aborting gate-error runs); (b)~breakdown of Stage~2b gate rejections separating JSON/XML formatting boilerplate from YANG schema errors.}
 \label{fig:gate-decomp}
 \end{figure}
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.88\linewidth]{figures/fig_reasoning_budget.pdf}
+\includegraphics[width=0.88\linewidth]{fig_reasoning_budget.pdf}
 \caption{Completion tokens summed over calls per completed trial across all $11$ models (a) and six exploratory single-call probes (b). The per-call limit was $2{,}048$ in the benchmark; Muse Glimmer~1.5 averaged $562$ output tokens/trial with $0$ missing responses vs.\ $1{,}388$ ($36$ missing) on Muse Ember~1.1.}
 \label{fig:reasoning-budget}
 \end{figure}
@@ -673,7 +674,7 @@ We evaluated a stratified subset of \emph{NetConfEval} Step~1 with local scoring
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.88\linewidth]{figures/fig_netconfeval_scaling.pdf}
+\includegraphics[width=0.88\linewidth]{fig_netconfeval_scaling.pdf}
 \caption{External \emph{NetConfEval} Step~1 scaling ($T=0.0$, $720$ runs across $8$ models): (a)~conflict-detection F1 and (b)~policy-translation F1 across batch sizes $1$--$10$.}
 \label{fig:netconfeval}
 \end{figure}
@@ -708,7 +709,7 @@ To isolate the contribution of each guardrail and prompt representation, we ran 
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.90\linewidth]{figures/fig_ablations_safety.pdf}
+\includegraphics[width=0.90\linewidth]{fig_ablations_safety.pdf}
 \caption{Seven-condition ablation suite ($2{,}142$ runs, $k=3$ trials/scenario at $T=0.7$): (a)~task \texttt{pass@1} across conditions; (b)~broken and unprompted silent wrong commits summed across the three models ($306$ runs per condition).}
 \label{fig:ablations}
 \end{figure}
@@ -766,7 +767,7 @@ To test what happens when an overwhelmed operator rubber-stamps every review pro
 
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=0.90\linewidth]{figures/fig_context_rubberstamp.pdf}
+\includegraphics[width=0.90\linewidth]{fig_context_rubberstamp.pdf}
 \caption{(a)~Mean input tokens across schema representations ($\text{RQ}_2$); (b)~blanket-approval stress test ($306$ runs) contrasting Stage~5 outages rolled back against unfaithful medium- and high-risk edits that persisted without attentive review.}
 \label{fig:ctx-rs}
 \end{figure}
@@ -1104,14 +1105,18 @@ GPT-4o-mini & $16$ & $89$ & $0$ & $16$ & $20$ & $3$ \\
 
 Listing~\ref{lst:yang} reproduces the complete $212$-line YANG~1.1 module enforced by \texttt{netagent} (verified warning-free under \texttt{pyang --strict --lint}).
 
-\lstinputlisting[style=yangcode,caption={Complete source of \texttt{agentic-netconf-sample/models/sample-net.yang}.},label={lst:yang}]{agentic-netconf-sample/models/sample-net.yang}
+\IfFileExists{../agentic-netconf-sample/models/sample-net.yang}{%
+  \lstinputlisting[style=yangcode,caption={Complete source of \texttt{agentic-netconf-sample/models/sample-net.yang}.},label={lst:yang}]{../agentic-netconf-sample/models/sample-net.yang}%
+}{%
+  \lstinputlisting[style=yangcode,caption={Complete source of \texttt{agentic-netconf-sample/models/sample-net.yang}.},label={lst:yang}]{agentic-netconf-sample/models/sample-net.yang}%
+}
 
 % ============================================================================
 \clearpage
 \section{Artifact Inventory, Provenance, and Reproducibility Guide}
 \label{app:repro}
 
-All source code, frozen JSONL transcripts, provenance manifests, and figure scripts reside in \texttt{agentic-netconf-\allowbreak sample/} and the workspace root (Table~\ref{tab:app-artifacts}).
+All source code, frozen JSONL transcripts, provenance manifests, and figure scripts reside in \texttt{agentic-netconf-\allowbreak sample/}, \texttt{scripts/}, and \texttt{report/} (Table~\ref{tab:app-artifacts}).
 
 \textbf{Provenance \& Retry Accounting:} The $5{,}188$ benchmark runs ($5{,}147$ completed, $41$ missing responses; $\$11.9289$ recorded API cost) split into:
 \begin{itemize}[leftmargin=1.4em,itemsep=0.10em,topsep=0.10em]
@@ -1139,7 +1144,7 @@ After initial collection, we replayed all $4{,}137$ archived pre-v5 completed si
 \texttt{netagent/\{bench,external,cli\}.py} & $2{,}087$ lines & Live multi-model runner, external \emph{NetConfEval} harness, CLI reports \\
 \texttt{tests/test\_netagent.py} & $1{,}065$ lines ($39$ tests) & Automated offline unit/integration regression suite \\
 \texttt{results/*.jsonl} + \texttt{summary\_report.md} & $15$ logs ($5{,}188$ + $6$ diag) & Frozen transcripts (\texttt{smoke}, \texttt{main}, \texttt{ext\_*}, \texttt{ablations}, \texttt{rubber\_stamp}, Glimmer controls/NS, diagnostics) \\
-\texttt{generate\_figures.py} $\rightarrow$ \texttt{figures/*.pdf} & $6$ vector PDFs & Deterministic chart regeneration (requires \texttt{matplotlib}, \texttt{numpy}) \\
+\texttt{scripts/generate\_figures.py} $\rightarrow$ \texttt{figures/*.pdf} & $6$ vector PDFs & Deterministic chart regeneration (requires \texttt{matplotlib}, \texttt{numpy}) \\
 \bottomrule
 \end{tabularx}
 \caption{Complete repository module and artifact inventory backing all tables and figures.}
@@ -1164,7 +1169,7 @@ python3 -m netagent report results/glimmer_15_controls.jsonl --markdown
 python3 -m netagent report results/glimmer_15_no_schema.jsonl --markdown
 
 # Regenerate all 6 vector PDF charts from saved JSONL logs (requires matplotlib + numpy)
-cd .. && MPLCONFIGDIR=/tmp/mplcache python3 generate_figures.py
+cd .. && MPLCONFIGDIR=/tmp/mplcache python3 scripts/generate_figures.py
 
 # Reproduce live OpenRouter main run (use --workers 1 for 20-RPM rate-limited models)
 cd agentic-netconf-sample && set -a && . ./.env && set +a

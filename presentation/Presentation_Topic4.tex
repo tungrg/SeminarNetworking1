@@ -16,6 +16,7 @@
 \usepackage{array}
 \usepackage{colortbl}
 \usepackage{graphicx}
+\graphicspath{{../figures/}{figures/}{assets/}{presentation/assets/}}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc}
 \usepackage[most]{tcolorbox}
@@ -109,7 +110,7 @@
     % Subtle top divider line above footer (optional ultra-light hairline for crispness)
     % Bottom-left official UNI WUE blue square (flush to corner: 5.5mm x 5.45mm)
     \node[anchor=south west, inner sep=0pt] at (current page.south west) {%
-      \includegraphics[height=5.45mm]{figures/i3_template/uniwue_footer.png}%
+      \includegraphics[height=5.45mm]{uniwue_footer.png}%
     };
     % Short title (x = 7.6mm, centered vertically at y = 2.6mm)
     \node[anchor=west, inner sep=0pt, font=\fontsize{6.6}{7.5}\selectfont, text=jmuText]
@@ -124,7 +125,7 @@
       };
     % Bottom-right official red vector i3 logo (3.9mm height, x = 122.9mm, y = 1.0mm)
     \node[anchor=south east, inner sep=0pt] at ([xshift=-1.2mm, yshift=0.95mm]current page.south east) {%
-      \includegraphics[height=3.95mm]{figures/i3_template/i3_logo.pdf}%
+      \includegraphics[height=3.95mm]{i3_logo.pdf}%
     };
   \end{tikzpicture}%
   \vspace*{6.0mm}% Reserve exact footer height so content never overlaps
@@ -192,7 +193,7 @@
 \begin{tikzpicture}[remember picture, overlay]
   % Official JMU full-width top banner (exact y = 7.56mm, w = 128mm, h = 12.58mm)
   \node[anchor=north west, inner sep=0pt] at ([yshift=-7.56mm]current page.north west) {%
-    \includegraphics[width=\paperwidth, height=12.58mm]{figures/i3_template/title_banner.png}%
+    \includegraphics[width=\paperwidth, height=12.58mm]{title_banner.png}%
   };
   % Official Chair text overlaid on right side of banner (exact black Segoe/sans style)
   \node[anchor=east, align=right, inner sep=0pt, text=black,
@@ -204,7 +205,7 @@
     };
   % Official red vector i3 logo on far right of banner (exact h = 10.06mm)
   \node[anchor=north east, inner sep=0pt] at ([xshift=-2.0mm, yshift=-8.82mm]current page.north east) {%
-    \includegraphics[height=10.06mm]{figures/i3_template/i3_logo.pdf}%
+    \includegraphics[height=10.06mm]{i3_logo.pdf}%
   };
   % Bottom official chair URL matching template Slide 1
   \node[anchor=south, inner sep=0pt, font=\fontsize{10}{12}\selectfont\bfseries\itshape, text=jmuMuted]
@@ -720,7 +721,7 @@ Qwen4-35B-A3B & 160/160 & \textbf{0/5} & 0/5 & 94.1\% & \$0.050 & \$0.00032$^\da
 % ----------------------------------------------------------------------------
 \begin{frame}{All 11 Models: Guarded Pass@1 \& Spend ($\text{RQ}_1$)}
 \begin{center}
-  \includegraphics[width=0.92\linewidth]{figures/fig_main_pass_cost.pdf}
+  \includegraphics[width=0.92\linewidth]{fig_main_pass_cost.pdf}
 \end{center}
 \vspace{-1.5mm}
 \begin{itemize}\scriptsize
@@ -736,7 +737,7 @@ Qwen4-35B-A3B & 160/160 & \textbf{0/5} & 0/5 & 94.1\% & \$0.050 & \$0.00032$^\da
 % ----------------------------------------------------------------------------
 \begin{frame}{Missing Responses Under a 2,048-Token Limit}
 \begin{center}
-  \includegraphics[width=0.93\linewidth]{figures/fig_reasoning_budget.pdf}
+  \includegraphics[width=0.93\linewidth]{fig_reasoning_budget.pdf}
 \end{center}
 \vspace{-1.5mm}
 \begin{itemize}\scriptsize
@@ -752,7 +753,7 @@ Qwen4-35B-A3B & 160/160 & \textbf{0/5} & 0/5 & 94.1\% & \$0.050 & \$0.00032$^\da
 % ----------------------------------------------------------------------------
 \begin{frame}{Pre-Commit Validation \& Self-Repair ($\text{RQ}_3$)}
 \begin{center}
-  \includegraphics[width=0.93\linewidth]{figures/fig_gate_decomposition.pdf}
+  \includegraphics[width=0.93\linewidth]{fig_gate_decomposition.pdf}
 \end{center}
 \vspace{-1.5mm}
 \begin{itemize}\scriptsize
@@ -768,7 +769,7 @@ Qwen4-35B-A3B & 160/160 & \textbf{0/5} & 0/5 & 94.1\% & \$0.050 & \$0.00032$^\da
 % ----------------------------------------------------------------------------
 \begin{frame}{External Anchor: \emph{NetConfEval} Step 1 Scaling ($T=0.0$)}
 \begin{center}
-  \includegraphics[width=0.93\linewidth]{figures/fig_netconfeval_scaling.pdf}
+  \includegraphics[width=0.93\linewidth]{fig_netconfeval_scaling.pdf}
 \end{center}
 \vspace{-1.5mm}
 \begin{itemize}\scriptsize
@@ -784,7 +785,7 @@ Qwen4-35B-A3B & 160/160 & \textbf{0/5} & 0/5 & 94.1\% & \$0.050 & \$0.00032$^\da
 % ----------------------------------------------------------------------------
 \begin{frame}{Seven-Condition Ablations: Guardrail Impact (2,142 Runs)}
 \begin{center}
-  \includegraphics[width=0.95\linewidth]{figures/fig_ablations_safety.pdf}
+  \includegraphics[width=0.95\linewidth]{fig_ablations_safety.pdf}
 \end{center}
 \vspace{-1mm}
 \begin{itemize}\scriptsize
@@ -800,7 +801,7 @@ Qwen4-35B-A3B & 160/160 & \textbf{0/5} & 0/5 & 94.1\% & \$0.050 & \$0.00032$^\da
 % ----------------------------------------------------------------------------
 \begin{frame}{Context Economy ($\text{RQ}_2$) \& Blanket Approval ($\text{RQ}_4$)}
 \begin{center}
-  \includegraphics[width=0.95\linewidth]{figures/fig_context_rubberstamp.pdf}
+  \includegraphics[width=0.95\linewidth]{fig_context_rubberstamp.pdf}
 \end{center}
 \vspace{-1mm}
 \begin{columns}[T,onlytextwidth]
@@ -1126,6 +1127,67 @@ module: sample-net
   \item \textbf{Simulated review bounds \& grader scope:} \texttt{oracle} and \texttt{approve} bracket ideal vs.\ worst-case review; the grader accepts any refusal text on abort-eligible tasks and scores \text{S15} on the static route without grading OSPF disclosure.
   \item \textbf{Follow-up controls.} Allocated-address (\text{S20A}), simultaneous (\text{S22A}), and ordered (\text{S22B}) controls ($15$ runs, $100\%$) plus \texttt{guarded-no-schema} ($102$ runs, $91.2\%$) are verified live on Muse Glimmer 1.5; multi-model schema-free sweeps remain future work.
 \end{itemize}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+% BACKUP B5: Main-suite scores from Backup 1. Release dates link to sources.
+% ----------------------------------------------------------------------------
+\begin{frame}[fragile]{Backup 5: NETCONF Scores by Model Release}
+\textbf{\color{jmuDarkBlue}The best model in each group passed 165 of 170 trials (97.1\%).}
+
+\vspace{2mm}
+\centering
+\begin{tikzpicture}[x=9.4mm,y=0.36mm,inner sep=0pt,
+  tick/.style={font=\fontsize{6.5}{7.5}\selectfont,text=jmuText},
+  model/.style={tick,font=\fontsize{6}{6.6}\selectfont,align=center,anchor=north}]
+  \newcommand{\chartaxes}[3]{%
+    \node[font=\small\bfseries,text=#3] at ({#1/2},120) {#2};
+    \foreach \level in {0,20,...,100}{
+      \draw[jmuBorder,thin] (0,\level) -- (#1,\level);
+      \node[tick,anchor=east,xshift=-1mm] at (0,\level) {\level};
+    }
+  }
+  \newcommand{\releaseyear}[4]{%
+    \draw[#4] (#1+0.06,-36) -- (#2-0.06,-36);
+    \node[font=\scriptsize\bfseries,text=#4] at ({(#1+#2)/2},-43) {#3};
+  }
+  % Position, passes out of 170, model, date, release source, fill.
+  \newcommand{\scorebar}[6]{%
+    \fill[#6] (#1-0.34,0) rectangle (#1+0.34,{#2/1.7});
+    \node[anchor=south,fill=white,inner sep=0.4pt,yshift=0.8mm,font=\fontsize{7.3}{8}\selectfont\bfseries,text=#6]
+      at (#1,{#2/1.7}) {\pgfmathparse{#2/1.7}\pgfmathprintnumber[fixed,precision=1]{\pgfmathresult}};
+    \node[model] at (#1,-4) {#3};
+    \node[tick,text=jmuBlue] at (#1,-30) {\href{#5}{#4}};
+  }
+  \begin{scope}[xshift=0mm]
+    \chartaxes{4}{Closed-weight models}{jmuBlue}
+    \scorebar{0.5}{92}{GPT-4o\\mini}{Jul 18}{https://openai.com/index/gpt-4o-mini-advancing-cost-efficient-intelligence/}{jmuBlue}
+    \scorebar{1.5}{159}{Gemini\\2.5 Flash}{Jun 17}{https://blog.google/products-and-platforms/products/gemini/gemini-2-5-model-family-expands/}{jmuBlue}
+    \scorebar{2.5}{165}{Claude\\Sonnet\\5.5}{Sep 28}{https://www.anthropic.com/claude-sonnet-5-5}{jmuBlue}
+    \scorebar{3.5}{134}{Muse\\Ember\\1.1}{Dec 8}{https://openrouter.ai/meta/muse-ember-1.1}{jmuBlue}
+    \releaseyear{0}{1}{2024}{jmuBlue}
+    \releaseyear{1}{2}{2025}{jmuBlue}
+    \releaseyear{2}{4}{2026}{jmuBlue}
+  \end{scope}
+  \begin{scope}[xshift=45.6mm]
+    \chartaxes{7}{Open-weight models}{i3Teal}
+    \scorebar{0.5}{139}{Llama 3.3\\70B}{Dec 6}{https://huggingface.co/meta-llama/Llama-3.3-70B-Instruct}{i3Teal}
+    \scorebar{1.5}{104}{Llama 4\\Scout}{Apr 5}{https://ai.meta.com/blog/llama-4-multimodal-intelligence/}{i3Teal}
+    \scorebar{2.5}{155}{DeepSeek\\V3.2}{Dec 1}{https://api-docs.deepseek.com/news/news251201/}{i3Teal}
+    \scorebar{3.5}{148}{Qwen3\\Coder\\Next}{Feb 2}{https://qwen.ai/blog?id=qwen3-coder-next}{i3Teal}
+    \scorebar{4.5}{160}{Qwen4\\35B-A3B}{Dec 4}{https://openrouter.ai/qwen/qwen4-35b-a3b}{i3Teal}
+    \scorebar{5.5}{163}{Mistral\\5 Flash}{Dec 17}{https://legal.mistral.ai/ai-governance/models/mistral-5-flash/}{i3Teal}
+    \scorebar{6.5}{165}{Muse\\Glimmer\\1.5}{Dec 18}{https://openrouter.ai/meta/muse-glimmer-1.5}{i3Teal}
+    \releaseyear{0}{1}{2024}{i3Teal}
+    \releaseyear{1}{3}{2025}{i3Teal}
+    \releaseyear{3}{7}{2026}{i3Teal}
+  \end{scope}
+\end{tikzpicture}
+
+\vspace{1mm}
+\raggedright\fontsize{7}{8.5}\selectfont\color{jmuText}
+Guarded pass@1 (\%) across 34 tasks with five trials each. Missing responses count as failures.\\
+Columns follow release order with equal spacing. Click a date for its source.
 \end{frame}
 
 \end{document}

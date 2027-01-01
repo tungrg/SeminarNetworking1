@@ -3,11 +3,21 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# LaTeX auxiliary build files
+# LaTeX & Beamer auxiliary build files
 *.aux
+*.bbl
+*.bcf
+*.blg
 *.fdb_latexmk
 *.fls
+*.lof
 *.log
+*.lol
+*.lot
+*.nav
 *.out
+*.run.xml
+*.snm
 *.synctex.gz
 *.toc
+*.vrb
